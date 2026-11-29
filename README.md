@@ -45,7 +45,7 @@ The installer checks all of this first and says what is missing.
 
 Run the demo on a machine you use alone. Some of its containers are privileged
 or have extra kernel capabilities; [SECURITY.md](SECURITY.md#what-is-in-scope)
-says which and why. Its ports bind to 127.0.0.1 only.
+says which and why. By default its ports bind to 127.0.0.1 only.
 
 ## Install
 
@@ -79,8 +79,9 @@ listed in [the cast](docs/_generated/cast.md): `noc` runs changes, `approver`
 approves them, `engineer` builds flows, `auditor` reads everything, and
 `athens-admin` and `sparta-admin` each run one customer.
 
-Everything listens on 127.0.0.1 only. The demo is for your own machine: do not
-expose it to a network.
+By default everything listens on 127.0.0.1 only (see
+[Devices outside this machine](#devices-outside-this-machine) for the one
+exception). The demo is for your own machine: do not expose it to a network.
 
 ## Try your first change
 

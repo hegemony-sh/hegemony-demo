@@ -58,7 +58,9 @@ The demo trades isolation for realism, so run it on a machine you use alone:
   so it has full access to the host kernel.
 - The simulated routers and lab hosts run with the `NET_ADMIN`, `NET_RAW` and
   `SYS_ADMIN` capabilities, to build their own routing.
-- Every published port binds to 127.0.0.1 only.
+- By default every published port binds to 127.0.0.1 only. An install with
+  `--host-address` (or `HEGEMONY_DEMO_HOST_ADDRESS`) opens the web UI port
+  8080 on every interface, so devices on your network can reach it.
 
 These are known design choices, not vulnerabilities.
 
