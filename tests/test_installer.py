@@ -123,7 +123,11 @@ def sandbox(tmp_path: Path) -> Iterator[Sandbox]:
         found = shutil.which(tool)
         if found:
             (bin_dir / tool).symlink_to(found)
-    for name, script in (("docker", FAKE_DOCKER), ("df", FAKE_DF)):
+    # The host's processor must not decide the result: report x86-64, which
+    # the installer supports, and pass everything else to the real uname.
+    real_uname = shutil.which("uname")
+    fake_uname = f'#!/bin/sh\n[ "$1" = -m ] && {{ echo x86_64; exit 0; }}\nexec {real_uname} "$@"\n'
+    for name, script in (("docker", FAKE_DOCKER), ("df", FAKE_DF), ("uname", fake_uname)):
         (bin_dir / name).unlink(missing_ok=True)
         (bin_dir / name).write_text(script)
         (bin_dir / name).chmod(0o755)
