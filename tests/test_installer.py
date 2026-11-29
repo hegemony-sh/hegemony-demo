@@ -123,7 +123,11 @@ def sandbox(tmp_path: Path) -> Iterator[Sandbox]:
         found = shutil.which(tool)
         if found:
             (bin_dir / tool).symlink_to(found)
-    for name, script in (("docker", FAKE_DOCKER), ("df", FAKE_DF)):
+    # The host's processor must not decide the result: report x86-64, which
+    # the installer supports, and pass everything else to the real uname.
+    real_uname = shutil.which("uname")
+    fake_uname = f'#!/bin/sh\n[ "$1" = -m ] && {{ echo x86_64; exit 0; }}\nexec {real_uname} "$@"\n'
+    for name, script in (("docker", FAKE_DOCKER), ("df", FAKE_DF), ("uname", fake_uname)):
         (bin_dir / name).unlink(missing_ok=True)
         (bin_dir / name).write_text(script)
         (bin_dir / name).chmod(0o755)
@@ -246,6 +250,17 @@ def test_preflight_needs_compose_2_24(sandbox: Sandbox, version: str) -> None:
     result = sandbox.run("--preflight", FAKE_COMPOSE=version)
     assert result.returncode == 1
     assert "Compose 2.24 or newer" in result.stderr
+
+
+@pytest.mark.parametrize("machine", ["arm64", "aarch64"])
+def test_preflight_refuses_arm(sandbox: Sandbox, machine: str) -> None:
+    uname = sandbox.bin / "uname"
+    uname.unlink()
+    uname.write_text(f'#!/bin/sh\n[ "$1" = -m ] && echo {machine} || echo Linux\n')
+    uname.chmod(0o755)
+    result = sandbox.run("--preflight")
+    assert result.returncode == 1
+    assert "x86-64 only" in result.stderr
 
 
 def test_preflight_refuses_too_little_memory(sandbox: Sandbox) -> None:
