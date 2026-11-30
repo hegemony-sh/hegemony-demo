@@ -48,8 +48,9 @@ for pair in $wheels; do
   echo "plugin wheel $name: downloading"
   # No -L: files.pythonhosted.org serves the file itself, so a redirect could
   # only lead off that host. Not following it leaves the redirect body behind,
-  # which the sha256 check below then refuses.
-  if ! curl -fsS --proto '=https' -o "$part" "$url"; then
+  # which the sha256 check below then refuses. -q (first) skips ~/.curlrc,
+  # which could turn redirects back on.
+  if ! curl -q -fsS --proto '=https' -o "$part" "$url"; then
     rm -f "$part"
     die "download failed: $url"
   fi
