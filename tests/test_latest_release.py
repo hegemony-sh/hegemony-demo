@@ -17,10 +17,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA = "a" * 64
-WHEEL_URL = (
-    "https://github.com/hegemony-sh/hegemony-inventory-plugins/releases/download/"
-    "v0.6.0/hegemony_inventory_git-0.6.0-py3-none-any.whl"
-)
+WHEEL_URL = "https://files.pythonhosted.org/packages/ad/f1/0123abcd/hegemony_inventory_git-0.6.0-py3-none-any.whl"
 
 
 def _load() -> ModuleType:
@@ -37,31 +34,50 @@ def _load() -> ModuleType:
 lr = _load()
 
 
-def _release(
-    tag: str, at: str = "2026-01-01T00:00:00Z", *, draft: bool = False, assets: list | None = None
-) -> dict:
-    return {"tag_name": tag, "published_at": at, "draft": draft, "assets": assets or []}
+def _release(tag: str, at: str = "2026-01-01T00:00:00Z", *, draft: bool = False) -> dict:
+    return {"tag_name": tag, "published_at": at, "draft": draft}
 
 
-def _asset(name: str, url: str = WHEEL_URL, digest: str = f"sha256:{SHA}") -> dict:
-    return {"name": name, "browser_download_url": url, "digest": digest}
+def _file(name: str, url: str | None = None, sha: str = SHA, kind: str = "bdist_wheel") -> dict:
+    """One file of a PyPI release, as pypi.org/pypi/<name>/<version>/json lists it."""
+    return {
+        "filename": name,
+        "packagetype": kind,
+        "url": url or f"https://files.pythonhosted.org/packages/ad/f1/0123abcd/{name}",
+        "digests": {"sha256": sha},
+    }
 
 
-def test_the_most_recently_published_release_wins_over_a_higher_number() -> None:
-    # The repository still lists pre-launch releases numbered above the candidates.
+def _pypi_release(version: str, files: list[dict]) -> dict:
+    return {"info": {"version": version}, "urls": files}
+
+
+def test_the_newest_stable_release_wins_over_later_candidates() -> None:
     releases = [
-        _release("v5.0.0", "2026-09-01T10:00:00Z"),
-        _release("v9.9.0-rc.2", "2026-11-01T10:00:00Z"),
-        _release("v9.9.0-rc.3", "2026-11-02T10:00:00Z"),
+        _release("v1.0.0", "2026-12-01T10:00:00Z"),
+        _release("v1.1.0-rc.1", "2026-12-10T10:00:00Z"),
+        _release("v0.9.0", "2026-11-01T10:00:00Z"),
     ]
-    assert lr.pick_latest(releases) == "9.9.0-rc.3"
-    assert lr.pick_latest([*releases, _release("v9.9.0", "2026-11-03T10:00:00Z")]) == "9.9.0"
+    assert lr.pick_latest(releases) == "1.0.0"
+    # Publication time, not version order, picks among stable releases: a
+    # maintenance release of an older line does not replace the newest line.
+    assert lr.pick_latest([*releases, _release("v1.0.1", "2026-12-12T10:00:00Z")]) == "1.0.1"
+
+
+def test_a_candidate_counts_while_there_is_no_stable_release() -> None:
+    releases = [
+        _release("v1.0.0-rc.1", "2026-11-01T10:00:00Z"),
+        _release("v1.0.0-rc.2", "2026-11-02T10:00:00Z"),
+    ]
+    assert lr.pick_latest(releases) == "1.0.0-rc.2"
+    assert lr.pick_latest([*releases, _release("v1.0.0", "2026-11-03T10:00:00Z")]) == "1.0.0"
 
 
 def test_drafts_and_other_tags_are_not_published_releases() -> None:
     releases = [
         _release("v9.9.0-rc.2", "2026-11-01T10:00:00Z"),
         _release("v9.9.0-rc.3", "2026-11-02T10:00:00Z", draft=True),
+        _release("v9.9.0", "2026-11-02T11:00:00Z", draft=True),
         _release("nightly", "2026-11-03T10:00:00Z"),
         {"tag_name": "v9.9.0-rc.4", "published_at": None, "draft": False},
     ]
@@ -70,32 +86,50 @@ def test_drafts_and_other_tags_are_not_published_releases() -> None:
         lr.pick_latest([_release("v9.9.0", draft=True)])
 
 
+def test_the_distribution_name_of_a_wheel_prefix() -> None:
+    assert lr.distribution("hegemony_inventory_git-") == "hegemony-inventory-git"
+    assert lr.distribution("hegemony_secret_1password-") == "hegemony-secret-1password"
+
+
 def test_the_wheel_comes_with_its_published_digest() -> None:
-    release = _release(
-        "v0.6.0",
-        assets=[
-            _asset("hegemony_inventory_git-0.6.0-py3-none-any.whl"),
-            _asset("hegemony_inventory_netbox-0.6.0-py3-none-any.whl"),
-            _asset("SHA256SUMS"),
+    release = _pypi_release(
+        "0.6.0",
+        [
+            _file("hegemony_inventory_git-0.6.0-py3-none-any.whl", url=WHEEL_URL),
+            _file("hegemony_inventory_git-0.6.0.tar.gz", kind="sdist"),
         ],
     )
     assert lr.wheel_pair(release, "hegemony_inventory_git-") == f"{SHA}@{WHEEL_URL}"
 
 
 @pytest.mark.parametrize(
-    "assets",
+    "files",
     [
         [],
-        [_asset("hegemony_inventory_git-0.6.0-py3-none-any.whl", digest="")],
+        [_file("hegemony_inventory_git-0.6.0.tar.gz", kind="sdist")],
+        [_file("hegemony_inventory_git-0.6.0-py3-none-any.whl", sha="")],
         [
-            _asset("hegemony_inventory_git-0.6.0-py3-none-any.whl"),
-            _asset("hegemony_inventory_git-0.6.0-py3-none-any.whl"),
+            _file("hegemony_inventory_git-0.6.0-py3-none-any.whl"),
+            _file("hegemony_inventory_git-0.6.0-py3-none-any.whl"),
+        ],
+        # Only PyPI's own file host, and the URL must end in the file it names.
+        [
+            _file(
+                "hegemony_inventory_git-0.6.0-py3-none-any.whl",
+                url="https://example.invalid/hegemony_inventory_git-0.6.0-py3-none-any.whl",
+            )
+        ],
+        [
+            _file(
+                "hegemony_inventory_git-0.6.0-py3-none-any.whl",
+                url="https://files.pythonhosted.org/packages/ad/other-0.6.0-py3-none-any.whl",
+            )
         ],
     ],
 )
-def test_a_missing_ambiguous_or_unhashed_wheel_is_refused(assets: list[dict]) -> None:
+def test_a_missing_ambiguous_unhashed_or_foreign_wheel_is_refused(files: list[dict]) -> None:
     with pytest.raises(LookupError):
-        lr.wheel_pair(_release("v0.6.0", assets=assets), "hegemony_inventory_git-")
+        lr.wheel_pair(_pypi_release("0.6.0", files), "hegemony_inventory_git-")
 
 
 def test_render_replaces_only_the_two_pins() -> None:
@@ -111,29 +145,25 @@ def test_render_replaces_only_the_two_pins() -> None:
     assert "HEGEMONY_PLATFORM_REPO=https://github.com/hegemony-sh/hegemony.git" in out
 
 
-def test_resolve_takes_the_wheels_from_the_plugin_releases_the_platform_pins(
+def test_resolve_takes_the_wheels_from_pypi_at_the_versions_the_platform_pins(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     refs = {repo.split("/", 1)[1]: f"v0.{i}.0" for i, (repo, _) in enumerate(lr.WHEELS)}
     pins = {name: {"ref": ref, "commit": "0" * 40} for name, ref in refs.items()}
-    assets: dict[str, list[dict]] = {}
+    pypi: dict[tuple[str, str], dict] = {}
     expected = []
     for repo, prefix in lr.WHEELS:
-        ref = refs[repo.split("/", 1)[1]]
-        name = f"{prefix}{ref[1:]}-py3-none-any.whl"
-        url = f"https://github.com/{repo}/releases/download/{ref}/{name}"
-        assets.setdefault(repo, []).append(_asset(name, url=url))
-        expected.append(f"{SHA}@{url}")
+        version = refs[repo.split("/", 1)[1]][1:]
+        name = f"{prefix}{version}-py3-none-any.whl"
+        pypi[(lr.distribution(prefix), version)] = _pypi_release(version, [_file(name)])
+        expected.append(f"{SHA}@https://files.pythonhosted.org/packages/ad/f1/0123abcd/{name}")
     answers = {
         "/repos/hegemony-sh/hegemony/releases?per_page=100": [
-            _release("v9.9.0-rc.3", "2026-11-02T10:00:00Z"),
-            _release("v9.9.0-rc.2", "2026-11-01T10:00:00Z"),
+            _release("v9.9.0", "2026-11-02T10:00:00Z"),
+            _release("v9.9.1-rc.1", "2026-11-03T10:00:00Z"),
         ],
-        "/repos/hegemony-sh/hegemony/contents/.github/plugin-pins.json?ref=v9.9.0-rc.3": pins,
+        "/repos/hegemony-sh/hegemony/contents/.github/plugin-pins.json?ref=v9.9.0": pins,
     }
-    for repo, repo_assets in assets.items():
-        ref = refs[repo.split("/", 1)[1]]
-        answers[f"/repos/{repo}/releases/tags/{ref}"] = _release(ref, assets=repo_assets)
     calls: list[str] = []
 
     def get(path: str, accept: str = "") -> bytes:
@@ -141,9 +171,10 @@ def test_resolve_takes_the_wheels_from_the_plugin_releases_the_platform_pins(
         return json.dumps(answers[path]).encode()
 
     monkeypatch.setattr(lr, "_get", get)
-    assert lr.resolve() == ("9.9.0-rc.3", " ".join(expected))
-    # One request per plugin release, however many wheels it supplies.
-    assert len(calls) == len(set(calls)) == len(answers)
+    monkeypatch.setattr(lr, "_pypi", lambda name, version: pypi[(name, version)])
+    assert lr.resolve() == ("9.9.0", " ".join(expected))
+    # GitHub is asked only about the platform; the wheels come from PyPI.
+    assert calls == list(answers)
 
 
 def test_the_demo_adds_a_plugin_from_each_plugin_repository() -> None:
@@ -174,7 +205,7 @@ def test_platform_env_pins_one_wheel_per_listed_plugin() -> None:
     _, wheels = lr.pinned((ROOT / "platform.env").read_text())
     names = [pair.rsplit("/", 1)[1] for pair in wheels.split()]
     assert len(names) == len(lr.WHEELS)
-    for repo, prefix in lr.WHEELS:
+    for _repo, prefix in lr.WHEELS:
         matching = [pair for pair in wheels.split() if pair.rsplit("/", 1)[1].startswith(prefix)]
         assert len(matching) == 1, prefix
-        assert f"https://github.com/{repo}/releases/download/" in matching[0]
+        assert matching[0].split("@", 1)[1].startswith(lr.PYPI_FILES)

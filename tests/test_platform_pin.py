@@ -48,12 +48,15 @@ def test_the_platform_version_is_pinned_only_in_platform_env() -> None:
     assert hits == []
 
 
-def test_every_plugin_wheel_is_https_and_sha256_pinned() -> None:
+def test_every_plugin_wheel_is_a_sha256_pinned_pypi_file() -> None:
     pairs = read_pin()["HEGEMONY_PLUGIN_WHEELS"].split()
     assert pairs
     for pair in pairs:
         sha, _, url = pair.partition("@")
         assert re.fullmatch(r"[0-9a-f]{64}", sha), pair
+        # fetch-wheels.sh downloads from PyPI's file host only.
         assert re.fullmatch(
-            r"https://github\.com/hegemony-sh/[\w.-]+/releases/download/\S+\.whl", url
-        )
+            r"https://files\.pythonhosted\.org/packages/[0-9a-f/]+/hegemony_[a-z0-9_]+-"
+            r"\d+\.\d+\.\d+-py3-none-any\.whl",
+            url,
+        ), url

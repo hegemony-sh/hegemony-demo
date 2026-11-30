@@ -58,8 +58,8 @@ def layout(tmp_path: Path) -> Path:
     shutil.copy2(ROOT / "deploy" / "compose" / "build-wheels.sh", demo / "deploy" / "compose")
     (demo / "platform.env").write_text(
         "HEGEMONY_PLUGIN_WHEELS="
-        f'"{"a" * 64}@https://github.com/hegemony-sh/hegemony-inventory-plugins/'
-        'releases/download/v0.5.0/hegemony_inventory_git-0.5.0-py3-none-any.whl"\n'
+        f'"{"a" * 64}@https://files.pythonhosted.org/packages/aa/bb/'
+        'cc/hegemony_inventory_git-0.5.0-py3-none-any.whl"\n'
     )
     work = tmp_path / "work"
     (work / "hegemony").mkdir(parents=True)
