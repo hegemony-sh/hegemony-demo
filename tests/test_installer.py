@@ -157,7 +157,7 @@ def _local_env(sandbox: Sandbox) -> dict[str, str]:
 def test_help_names_every_token_variable(sandbox: Sandbox) -> None:
     result = sandbox.run("--help")
     assert result.returncode == 0
-    for name in ("HEGEMONY_GIT_TOKEN", "HEGEMONY_GHCR_TOKEN", "HEGEMONY_GITHUB_TOKEN"):
+    for name in ("HEGEMONY_GIT_TOKEN", "HEGEMONY_GHCR_TOKEN"):
         assert name in result.stdout
 
 
@@ -434,9 +434,7 @@ def test_the_api_takes_the_link_address_from_the_recorded_settings() -> None:
 
 def test_tokens_never_reach_the_output(sandbox: Sandbox) -> None:
     token = "ghp_" + "x" * 36
-    result = sandbox.run(
-        "--no-up", HEGEMONY_GIT_TOKEN=token, HEGEMONY_GHCR_TOKEN=token, HEGEMONY_GITHUB_TOKEN=token
-    )
+    result = sandbox.run("--no-up", HEGEMONY_GIT_TOKEN=token, HEGEMONY_GHCR_TOKEN=token)
     assert result.returncode == 0, result.stderr
     assert token not in result.stdout + result.stderr
     assert token not in (sandbox.checkout / "deploy/compose/.local/demo.env").read_text()

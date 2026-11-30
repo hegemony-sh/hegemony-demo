@@ -10,18 +10,21 @@
     latest_release.py write   pin them in platform.env
     latest_release.py check   fail when platform.env pins anything older
 
-"Newest published" is the platform GitHub release published most recently,
-release candidates included, drafts not. Publication time rather than version
-order, because the repository still lists pre-launch releases with higher
-numbers than the 1.0.0 candidates. The plugin wheels the demo
-adds (every plugin of the four plugin repositories that the images do not
-already ship) are not chosen separately: they come from the plugin releases that this
-platform release was built with (its .github/plugin-pins.json), so the wheel
-always matches the plugin SDK inside the images.
+"Newest published" is the stable platform GitHub release published most
+recently, drafts not counted. Release candidates count only while there is no
+stable release yet (before 1.0.0), so the demo can run them before launch and
+afterwards stays on stable releases. The plugin wheels the demo adds (every
+plugin of the four plugin repositories that the images do not already ship)
+are not chosen separately: their versions come from the plugin releases that
+this platform release was built with (its .github/plugin-pins.json), so the
+wheel always matches the plugin SDK inside the images. The wheels themselves
+and their sha256 digests come from PyPI, where the plugin repositories publish
+them.
 
 Standard library only, so a CI job can run it with the system python3. Reads
-a token from HEGEMONY_GITHUB_TOKEN or GITHUB_TOKEN while the repositories are
-private; it is sent only to api.github.com and never printed.
+a token from HEGEMONY_GITHUB_TOKEN or GITHUB_TOKEN while the platform
+repository is private; it is sent only to api.github.com and never printed.
+PyPI needs no token.
 """
 
 from __future__ import annotations
@@ -51,34 +54,58 @@ WHEELS = (
     (STEP_REPO, "hegemony_transport_scrapli-"),
 )
 API = "https://api.github.com"
+PYPI = "https://pypi.org/pypi"
+# Where PyPI serves its files. A wheel URL anywhere else is refused, here and
+# in deploy/compose/fetch-wheels.sh.
+PYPI_FILES = "https://files.pythonhosted.org/packages/"
 VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$")
 
 
 def pick_latest(releases: list[dict]) -> str:
-    """The most recently published release, as X.Y.Z[-rc.N]."""
-    candidates = [
+    """The most recently published stable release, as X.Y.Z.
+
+    A release candidate (X.Y.Z-rc.N) only while no stable release is published.
+    """
+    published = [
         r
         for r in releases
         if not r.get("draft") and r.get("published_at") and VERSION.match(r.get("tag_name", ""))
     ]
+    stable = [r for r in published if "-rc." not in r["tag_name"]]
+    candidates = stable or published
     if not candidates:
         raise LookupError(f"{PLATFORM_REPO} has no published release")
     # ISO 8601 UTC timestamps from GitHub sort as text.
     return max(candidates, key=lambda r: r["published_at"])["tag_name"].removeprefix("v")
 
 
+def distribution(prefix: str) -> str:
+    """The PyPI project of a wheel prefix: hegemony_inventory_git- is hegemony-inventory-git."""
+    return prefix.removesuffix("-").replace("_", "-")
+
+
 def wheel_pair(release: dict, prefix: str) -> str:
-    """'<sha256>@<url>' for the one wheel in a release whose name starts with prefix."""
-    assets = [a for a in release.get("assets", []) if a["name"].startswith(prefix)]
-    assets = [a for a in assets if a["name"].endswith(".whl")]
-    if len(assets) != 1:
-        raise LookupError(
-            f"{release.get('tag_name')}: expected one {prefix}*.whl, found {len(assets)}"
-        )
-    digest = assets[0].get("digest") or ""
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-        raise LookupError(f"{assets[0]['name']}: GitHub reports no sha256 digest")
-    return f"{digest.removeprefix('sha256:')}@{assets[0]['browser_download_url']}"
+    """'<sha256>@<url>' for the one wheel of a PyPI release whose name starts with prefix.
+
+    release is PyPI's JSON for one version of a project (pypi.org/pypi/<name>/<version>/json).
+    """
+    files = [
+        f
+        for f in release.get("urls", [])
+        if f.get("packagetype") == "bdist_wheel"
+        and f.get("filename", "").startswith(prefix)
+        and f["filename"].endswith(".whl")
+    ]
+    version = release.get("info", {}).get("version")
+    if len(files) != 1:
+        raise LookupError(f"{prefix}{version}: expected one wheel on PyPI, found {len(files)}")
+    digest = files[0].get("digests", {}).get("sha256") or ""
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise LookupError(f"{files[0]['filename']}: PyPI reports no sha256 digest")
+    url = files[0].get("url", "")
+    if not (url.startswith(PYPI_FILES) and url.endswith("/" + files[0]["filename"])):
+        raise LookupError(f"{files[0]['filename']}: unexpected download URL {url}")
+    return f"{digest}@{url}"
 
 
 def render(text: str, version: str, wheels: str) -> str:
@@ -111,6 +138,14 @@ def _get(path: str, accept: str = "application/vnd.github+json") -> bytes:
         return response.read()
 
 
+def _pypi(name: str, version: str) -> dict:
+    request = urllib.request.Request(  # noqa: S310 - fixed https host
+        f"{PYPI}/{name}/{version}/json", headers={"Accept": "application/json"}
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - fixed https host
+        return json.loads(response.read())
+
+
 def resolve() -> tuple[str, str]:
     """(platform version, HEGEMONY_PLUGIN_WHEELS value) for the newest platform release."""
     releases = json.loads(_get(f"/repos/{PLATFORM_REPO}/releases?per_page=100"))
@@ -122,12 +157,9 @@ def resolve() -> tuple[str, str]:
         )
     )
     pairs = []
-    releases_by_repo: dict[str, dict] = {}
     for repo, prefix in WHEELS:
-        if repo not in releases_by_repo:
-            ref = pins[repo.split("/", 1)[1]]["ref"]
-            releases_by_repo[repo] = json.loads(_get(f"/repos/{repo}/releases/tags/{ref}"))
-        pairs.append(wheel_pair(releases_by_repo[repo], prefix))
+        plugin_version = pins[repo.split("/", 1)[1]]["ref"].removeprefix("v")
+        pairs.append(wheel_pair(_pypi(distribution(prefix), plugin_version), prefix))
     return version, " ".join(pairs)
 
 

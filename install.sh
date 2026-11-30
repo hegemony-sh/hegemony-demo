@@ -144,8 +144,9 @@ Devices outside this machine (a real router or server on your network):
 Before launch only (private repositories and images), never needed after:
   HEGEMONY_GIT_TOKEN          token to clone private repositories from github.com
   HEGEMONY_GHCR_TOKEN         read:packages token for ghcr.io (HEGEMONY_GHCR_USER optional)
-  HEGEMONY_GITHUB_TOKEN       token for plugin wheels of private releases
-Tokens are read from the environment only, never written to disk or printed.
+Tokens are read from the environment only and never printed. The ghcr.io
+token sits in a temporary Docker configuration while the images are pulled,
+deleted when the run ends; a killed run can leave it behind.
 EOF
 }
 
@@ -486,7 +487,7 @@ main() {
     '') err "no HEGEMONY_PLATFORM_VERSION in $demo_root/platform.env" ;;
     placeholder-*)
       err "this demo version pins no platform release yet ($version).
-       Set HEGEMONY_PLATFORM_VERSION to the release to run, e.g. HEGEMONY_PLATFORM_VERSION=1.0.0-rc.1"
+       Set HEGEMONY_PLATFORM_VERSION to the release to run, e.g. HEGEMONY_PLATFORM_VERSION=1.0.0"
       ;;
   esac
   case "$version" in
