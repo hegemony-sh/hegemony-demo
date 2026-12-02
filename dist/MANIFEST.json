@@ -26,7 +26,7 @@
     "dist/lab/ssh/dlp1-srv-02_ed25519": "03d558d9847b3fc13a5de36150c7d9fd41b6c70a3187d7a2308e3317fc563cdf",
     "dist/lab/ssh/hermes-isp_ed25519": "98d7f51aa1cb9d01a3bb598fada99e96bb3e4f78c2d56f9848b50c62768de965",
     "dist/lab/ssh/spa1-edge-01_ed25519": "4038878446e8bc27a948f13ae1060b055db870a56a0bc4061cea620462e0b895",
-    "dist/logins.txt": "0805674fa3c9a4a2e0e3f99f9001df4069c8bb14291b6f7ee88056c253d65efa",
+    "dist/logins.txt": "19949625624735e3f3861c1253172b18071b8d01316ab8d24187fc702b610c9e",
     "dist/summary.json": "8fc2e8afe59d3b357cf6194fa9ae94dd057800e064435b8f5dbffc0689005c8e"
   }
 }

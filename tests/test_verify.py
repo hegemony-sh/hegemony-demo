@@ -214,5 +214,5 @@ def test_the_banner_shows_the_keycloak_console_login(terminal: bool) -> None:
     # Without colour codes, so the whole line can be matched.
     lines = re.sub(r"\x1b\[[0-9;]*m", "", text).splitlines()
     assert "    User:     admin" in [line.rstrip("\r") for line in lines], text
-    assert "task admin-password" in text, text
+    assert "./demo admin-password" in text, text
     assert "grep KEYCLOAK_ADMIN_PASSWORD" in text, text

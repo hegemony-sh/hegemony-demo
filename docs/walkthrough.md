@@ -25,7 +25,7 @@ you can be two people at once.
 
 Open <http://localhost:8080>, <http://localhost:8025> (Mailpit, where every
 mail the demo sends arrives) and <http://localhost:3000> (Gitea, the lab's Git
-server). Get the password with `task password` in the demo directory.
+server). Get the password with `./demo password` in the demo directory.
 
 To look at a router or server yourself, open <http://localhost:8182>, the lab
 console. It draws the lab; click a device and a terminal on it opens in a
@@ -255,9 +255,10 @@ The schedule **Nightly configuration backup** ships disabled; enable it under
 - **Artifacts → Container Images** lists the images the container steps
   pulled (stories 3 to 5): the platform's own registry keeps a copy of each,
   so a story's next run does not ask the image's registry again.
-- `task down` stops the demo and keeps everything; `task up` starts it again.
-- `task reset` deletes all runs, approvals and settings; the next `task up`
-  starts from the generated data again.
+- `./demo down` stops the demo and keeps everything; `./demo up` starts it
+  again.
+- `./demo reset` deletes all runs, approvals and settings; the next
+  `./demo up` starts from the generated data again.
 - Everything the demo contains comes from [`spec/basic.yaml`](../spec/basic.yaml)
   and the templates in [`stories/`](../stories/). Change the spec, run
-  `uv run demo-gen`, then `task reset` and `task up` to see your change.
+  `uv run demo-gen`, then `./demo reset` and `./demo up` to see your change.

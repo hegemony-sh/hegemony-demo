@@ -34,15 +34,18 @@ tasks:
   down:
     desc: Stop the platform and the lab, keep their data
     cmds:
-      - '"{{.COMPOSE}}" down'
-      - '"{{.LAB}}" down'
+      - '"{{.TASKFILE_DIR}}/demo" down'
 
   reset:
     desc: "Stop the demo and DELETE its data (the next `task up` starts fresh)"
     prompt: This deletes every run, approval and setting of the demo. Continue?
     cmds:
-      - '"{{.COMPOSE}}" down --volumes --remove-orphans'
-      - '"{{.LAB}}" down --volumes --remove-orphans'
+      - '"{{.TASKFILE_DIR}}/demo" reset --yes'
+
+  uninstall:
+    desc: "Delete the demo's containers, data and images, then the files install.sh put on this machine"
+    cmds:
+      - '"{{.TASKFILE_DIR}}/demo" uninstall'
 
   ps:
     desc: Show the demo's containers (platform, then lab)

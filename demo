@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Start, stop, reset or remove the demo with one short command, without
+# go-task. The Taskfile's lifecycle tasks run this too. `./demo help` lists
+# the commands.
+set -euo pipefail
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+compose="$root/deploy/compose/compose.sh"
+lab="$root/deploy/lab/lab.sh"
+local_env="$root/deploy/compose/.local/demo.env"
+
+# shellcheck source=deploy/compose/ui.sh
+source "$root/deploy/compose/ui.sh"
+
+usage() {
+  cat <<'EOF'
+Usage: ./demo <command> [options]
+
+  up              start the demo, or start it again (safe to repeat)
+  up --local      the same, with the platform built from your platform checkout
+  down            stop the demo; keeps all its data (runs, approvals, settings)
+  reset [-y]      stop the demo and DELETE its data; the next `up` starts fresh
+  uninstall [-y]  delete the demo's containers, data and images, then the
+                  files the installer put on this machine
+  status          show the demo's containers
+  logs [service]  follow the logs (all, or e.g. ./demo logs api worker)
+  check           check the running demo without running a flow
+  password        print the demo users' password
+  admin-password  print the Keycloak admin console's password (user admin)
+  help            print this help
+
+-y, --yes answers yes to the question before deleting anything.
+EOF
+}
+
+# Ask on the terminal before deleting; yes with -y, no off a terminal.
+confirm() { # question
+  [[ "$assume_yes" == 1 ]] && return 0
+  if ! { [[ -t 1 ]] && : </dev/tty; } 2>/dev/null; then
+    ui_die "this deletes data; run it again with -y to confirm"
+  fi
+  local answer=""
+  printf '\n%s%s%s %s[y/N]%s ' "$(ui_emoji ❓)" "$ui_b" "$1" "$ui_d" "$ui_r"
+  read -r answer </dev/tty || answer=""
+  case "$answer" in
+    [Yy] | [Yy][Ee][Ss]) return 0 ;;
+  esac
+  ui_info "Stopped. Nothing was deleted."
+  exit 0
+}
+
+# A value install.sh wrote to the local settings.
+local_value() { sed -n "s/^$1=//p" "$local_env" 2>/dev/null | tail -n 1 | tr -d '"'; }
+
+stop() { # extra `down` options
+  ui_step 🛑 "Stopping the demo ..."
+  ui_run spin "Stopping the platform" "$compose" down "$@" || ui_die "stopping the platform failed"
+  ui_ok "Platform stopped"
+  ui_run spin "Stopping the lab" "$lab" down "$@" || ui_die "stopping the lab failed"
+  ui_ok "Lab stopped"
+}
+
+# A bullet in the list of what a command deletes.
+item() {
+  if ((ui_fancy)); then
+    printf '   %s%s%s %s\n' "$ui_red" "$ui_s_fail" "$ui_r" "$1"
+  else
+    echo "[$ui_tag]   - $1"
+  fi
+}
+
+# What install.sh created for this demo: its directory (marked with
+# .hegemony-demo), and in it this checkout, the platform clone and the log.
+# Nothing when the demo is a checkout you cloned yourself.
+install_dir=""
+if [[ -f "$root/../.hegemony-demo" ]]; then
+  install_dir="$(cd -- "$root/.." && pwd)"
+fi
+
+uninstall() {
+  platform_dir="$(local_value HEGEMONY_PLATFORM_DIR)"
+  ui_step 🧹 "Removing the demo deletes:"
+  item "its containers and their data: every run, approval and setting"
+  item "its container images (about 6 GiB; ones other containers use stay)"
+  if [[ -n "$install_dir" ]]; then
+    item "$root"
+    [[ ! -f "$platform_dir/.hegemony-demo-clone" ]] || item "$platform_dir"
+    item "$install_dir/install.log"
+  else
+    ui_info "This checkout stays: install.sh did not create it."
+  fi
+  confirm "Delete all of this?"
+  # The images go too: about 6 GiB. Ones another container still uses stay.
+  stop --volumes --remove-orphans --rmi all
+  if [[ -z "$install_dir" ]]; then
+    ui_ok "Containers, data and images deleted"
+    ui_info "This checkout was not created by install.sh; delete it yourself if you like: rm -rf $root"
+    return 0
+  fi
+  ui_step 🧹 "Deleting the files ..."
+  # Only what the installer made: its platform clone (marked
+  # .hegemony-demo-clone), this checkout, the log and the marker.
+  if [[ -n "$platform_dir" && -f "$platform_dir/.hegemony-demo-clone" ]]; then
+    rm -rf -- "$platform_dir"
+  fi
+  rm -f -- "$install_dir/install.log"
+  # The directory itself only when install.sh created it and it is empty now.
+  created="$(sed -n 's/^created=//p' "$install_dir/.hegemony-demo")"
+  rm -f -- "$install_dir/.hegemony-demo"
+  cd /
+  rm -rf -- "$root"
+  ui_ok "Files deleted"
+  if [[ "$created" == 1 ]] && rmdir -- "$install_dir" 2>/dev/null; then
+    ui_ok "Removed $install_dir (install.sh created it, and it is empty now)"
+  fi
+  printf '\n%s%sThe demo is removed from this machine.%s\n' "$(ui_emoji ✅)" "$ui_b$ui_green" "$ui_r"
+}
+
+assume_yes=0
+command="${1:-help}"
+[[ $# -eq 0 ]] || shift
+args=()
+for arg in "$@"; do
+  case "$arg" in
+    -y | --yes) assume_yes=1 ;;
+    *) args+=("$arg") ;;
+  esac
+done
+set -- "${args[@]+"${args[@]}"}"
+
+case "$command" in
+  up)
+    if [[ "${1:-}" == --local ]]; then
+      HEGEMONY_PLATFORM_BUILD=local exec "$root/deploy/compose/up.sh"
+    fi
+    exec "$root/deploy/compose/up.sh"
+    ;;
+  down)
+    stop
+    ui_ok "Stopped; all data kept. Start again with: ./demo up"
+    ;;
+  reset)
+    confirm "Delete every run, approval and setting of the demo?"
+    stop --volumes --remove-orphans
+    ui_ok "Data deleted. Start fresh with: ./demo up"
+    ;;
+  uninstall) uninstall ;;
+  status)
+    "$compose" ps
+    "$lab" ps
+    ;;
+  logs) exec "$compose" logs -f "$@" ;;
+  check) exec "$root/deploy/compose/verify.sh" ;;
+  password) local_value HEGEMONY_DEMO_PASSWORD ;;
+  admin-password) local_value KEYCLOAK_ADMIN_PASSWORD ;;
+  help | -h | --help) usage ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

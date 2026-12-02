@@ -52,7 +52,7 @@ if ((ui_fancy)); then
     printf '  %sPassword: %s%s%s\n' "$(ui_emoji 🔑)" "$ui_b$ui_yellow" \
       "$(local_value HEGEMONY_DEMO_PASSWORD)" "$ui_r"
   else
-    printf '  %sPassword: %stask password%s   %s(or: grep HEGEMONY_DEMO_PASSWORD %s)%s\n' \
+    printf '  %sPassword: %s./demo password%s   %s(or: grep HEGEMONY_DEMO_PASSWORD %s)%s\n' \
       "$(ui_emoji 🔑)" "$ui_b" "$ui_r" "$ui_d" "$local_env" "$ui_r"
   fi
   printf '\n  %sKeycloak console %s\n' "$(ui_emoji 🔐)" "$(link "$keycloak_url")"
@@ -60,12 +60,19 @@ if ((ui_fancy)); then
   if [[ "${HEGEMONY_DEMO_SHOW_PASSWORD:-0}" == 1 ]]; then
     printf '    Password: %s%s%s\n' "$ui_b$ui_yellow" "$(local_value KEYCLOAK_ADMIN_PASSWORD)" "$ui_r"
   else
-    printf '    Password: %stask admin-password%s   %s(or: grep KEYCLOAK_ADMIN_PASSWORD %s)%s\n' \
+    printf '    Password: %s./demo admin-password%s   %s(or: grep KEYCLOAK_ADMIN_PASSWORD %s)%s\n' \
       "$ui_b" "$ui_r" "$ui_d" "$local_env" "$ui_r"
   fi
   printf '\n  %sWalkthrough: %sdocs/walkthrough.md%s   Lab map: %s\n' \
     "$(ui_emoji 📖)" "$ui_b" "$ui_r" "$(link "$git_url/netops/lab")"
-  printf '  %sStop: %stask down%s   Start: %stask up%s\n\n' "$(ui_emoji 🛑)" "$ui_b" "$ui_r" "$ui_b" "$ui_r"
+  printf '\n  %s%sStop, start or remove the demo%s   %scd %s%s\n' "$(ui_emoji 🧭)" "$ui_b" "$ui_r" "$ui_d" "$root" "$ui_r"
+  row() { printf '    %s%-24s%s %s%-18s%s %s%s%s\n' "$ui_d" "$1" "$ui_r" "$ui_b" "$2" "$ui_r" "$ui_d" "${3:-}" "$ui_r"; }
+  row "Pause (keeps all data)" "./demo down"
+  row "Start again" "./demo up"
+  row "Start over (wipes data)" "./demo reset" "deletes every run, approval and setting"
+  row "Remove completely" "./demo uninstall" "containers, data, images and these files"
+  row "Everything else" "./demo help" "status, logs, check, password"
+  printf '\n'
   exit 0
 fi
 
@@ -84,7 +91,7 @@ echo
 if [[ "${HEGEMONY_DEMO_SHOW_PASSWORD:-0}" == 1 ]]; then
   echo "  Password: $(local_value HEGEMONY_DEMO_PASSWORD)"
 else
-  echo "  Password: task password   (or: grep HEGEMONY_DEMO_PASSWORD $local_env)"
+  echo "  Password: ./demo password   (or: grep HEGEMONY_DEMO_PASSWORD $local_env)"
 fi
 echo
 echo "  Keycloak console $keycloak_url"
@@ -92,10 +99,16 @@ echo "    User:     $keycloak_admin"
 if [[ "${HEGEMONY_DEMO_SHOW_PASSWORD:-0}" == 1 ]]; then
   echo "    Password: $(local_value KEYCLOAK_ADMIN_PASSWORD)"
 else
-  echo "    Password: task admin-password   (or: grep KEYCLOAK_ADMIN_PASSWORD $local_env)"
+  echo "    Password: ./demo admin-password   (or: grep KEYCLOAK_ADMIN_PASSWORD $local_env)"
 fi
 cat <<TEXT
 
   Walkthrough: docs/walkthrough.md   Lab map: $git_url/netops/lab
-  Stop: task down   Start: task up
+
+  Stop, start or remove the demo (cd $root):
+    Pause (keeps all data)    ./demo down
+    Start again               ./demo up
+    Start over (wipes data)   ./demo reset       (deletes every run, approval and setting)
+    Remove completely         ./demo uninstall   (containers, data, images and these files)
+    Everything else           ./demo help        (status, logs, check, password)
 TEXT

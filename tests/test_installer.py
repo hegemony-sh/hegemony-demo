@@ -30,7 +30,7 @@ ALL_INTERFACES = "0.0.0.0"  # noqa: S104
 TOOLS = [
     "awk", "base64", "basename", "bash", "cat", "chmod", "cut", "df", "dirname", "env",
     "git", "grep", "head", "id", "ls", "mkdir", "mv", "readlink", "rm", "sed", "sh", "stat",
-    "tail", "touch", "tr", "uname", "curl",
+    "tail", "touch", "tr", "uname", "curl", "mktemp", "date", "sleep", "tee", "rmdir",
 ]  # fmt: skip
 
 FAKE_DOCKER = """#!/bin/sh
@@ -80,7 +80,10 @@ class Sandbox:
 
 
 def _copy_checkout(dest: Path) -> None:
-    for rel in ("install.sh", "platform.env", "spec/basic.yaml", "dist/demo.env"):
+    for rel in (
+        "install.sh", "demo", "platform.env", "spec/basic.yaml", "dist/demo.env",
+        "deploy/lab/lab.sh",
+    ):  # fmt: skip
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, dest / rel)
     shutil.copytree(
@@ -450,7 +453,10 @@ def _bare_repo(source: Path, dest: Path, tag: str | None = None) -> str:
     return f"file://{dest}"
 
 
-def test_piped_install_clones_the_demo_and_the_pinned_platform(sandbox: Sandbox) -> None:
+def _piped_install(
+    sandbox: Sandbox, *args: str, cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    """`curl ... | sh -s -- args`, cloning the demo and the platform from local repositories."""
     demo_url = _bare_repo(sandbox.checkout, sandbox.root / "demo.git")
     platform_url = _bare_repo(sandbox.platform, sandbox.root / "platform.git", "v1.0.0-rc.1")
     pin = sandbox.checkout / "platform.env"
@@ -462,21 +468,60 @@ def test_piped_install_clones_the_demo_and_the_pinned_platform(sandbox: Sandbox)
     env = dict(sandbox.env)
     del env["HEGEMONY_PLATFORM_DIR"]
     script = (sandbox.checkout / "install.sh").read_text()
-    result = subprocess.run(
-        ["sh", "-s", "--", "--no-up", "--dir", "target"],
+    return subprocess.run(
+        ["sh", "-s", "--", *args],
         input=script,
-        cwd=sandbox.root,
+        cwd=cwd or sandbox.root,
         env={**env, "HEGEMONY_DEMO_REPO": demo_url, "HEGEMONY_DEMO_REF": "main"},
         capture_output=True,
         text=True,
         timeout=60,
     )
+
+
+def test_piped_install_clones_the_demo_and_the_pinned_platform(sandbox: Sandbox) -> None:
+    result = _piped_install(sandbox, "--no-up", "--dir", "target")
     assert result.returncode == 0, result.stderr
     target = sandbox.root / "target"
     assert (target / "demo" / "install.sh").is_file()
     assert (target / "platform" / ".hegemony-demo-clone").is_file()
     local = (target / "demo/deploy/compose/.local/demo.env").read_text()
     assert f"HEGEMONY_PLATFORM_DIR={target / 'platform'}" in local
+    # The installer created the directory, so ./demo uninstall may remove it.
+    assert (target / ".hegemony-demo").read_text() == "created=1\n"
+
+
+def test_without_a_terminal_it_installs_into_the_current_directory(sandbox: Sandbox) -> None:
+    here = sandbox.root / "here"
+    here.mkdir()
+    result = _piped_install(sandbox, "--no-up", cwd=here)
+    assert result.returncode == 0, result.stderr
+    assert (here / "demo" / "install.sh").is_file()
+    assert (here / "platform" / ".hegemony-demo-clone").is_file()
+    assert (here / ".hegemony-demo").read_text() == "created=0\n"
+    assert "Install into" not in result.stdout, "off a terminal it asks nothing"
+
+
+def test_the_log_has_every_step_but_no_password(sandbox: Sandbox) -> None:
+    result = _piped_install(sandbox, "--no-up", "--dir", "target")
+    assert result.returncode == 0, result.stderr
+    target = sandbox.root / "target"
+    log = (target / "install.log").read_text()
+    for line in ("[1/3] Checking this machine", "[2/3] Getting the demo", "[3/3] Configuring"):
+        assert line in log
+    assert "Directory:" in log, "the plan is in the log"
+    local = (target / "demo/deploy/compose/.local/demo.env").read_text()
+    secrets = [line.split("=", 1)[1] for line in local.splitlines() if "PASSWORD=" in line]
+    assert secrets
+    for secret in secrets:
+        assert secret not in log
+
+
+def test_the_steps_are_numbered(sandbox: Sandbox) -> None:
+    result = sandbox.run("--preflight")
+    assert "[hegemony-demo] [1/12] Checking this machine ..." in result.stdout
+    result = sandbox.run("--no-up")
+    assert "[hegemony-demo] [3/3] Configuring ..." in result.stdout
 
 
 def test_a_platform_directory_it_did_not_create_is_left_alone(sandbox: Sandbox) -> None:
@@ -488,6 +533,114 @@ def test_a_platform_directory_it_did_not_create_is_left_alone(sandbox: Sandbox) 
     result = sandbox.run("--no-up")
     assert result.returncode == 1
     assert "was not created by this installer" in result.stderr
+
+
+# ------------------------------------------------------------------- ./demo
+
+
+def _demo(sandbox: Sandbox, root: Path, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", str(root / "demo"), *args],
+        cwd=root,
+        env={**sandbox.env, "FAKE_LOG": str(sandbox.root / "docker.log"), **env},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def test_demo_deletes_nothing_off_a_terminal_without_yes(sandbox: Sandbox) -> None:
+    assert sandbox.run("--no-up").returncode == 0
+    for command in ("reset", "uninstall"):
+        result = _demo(sandbox, sandbox.checkout, command)
+        assert result.returncode == 1
+        assert "run it again with -y" in result.stderr
+    assert not (sandbox.root / "docker.log").exists()
+
+
+def test_demo_down_keeps_the_data_and_reset_deletes_it(sandbox: Sandbox) -> None:
+    assert sandbox.run("--no-up").returncode == 0
+    assert _demo(sandbox, sandbox.checkout, "down").returncode == 0
+    assert _demo(sandbox, sandbox.checkout, "reset", "-y").returncode == 0
+    calls = (sandbox.root / "docker.log").read_text().splitlines()
+    downs = [call for call in calls if " down" in call]
+    assert len(downs) == 4, calls
+    assert not any("--volumes" in call for call in downs[:2])
+    assert all("down --volumes --remove-orphans" in call for call in downs[2:])
+    assert any("hegemony-lab" in call for call in downs[2:])
+
+
+def test_uninstall_removes_only_what_the_installer_made(sandbox: Sandbox) -> None:
+    here = sandbox.root / "here"
+    here.mkdir()
+    (here / "notes.txt").write_text("mine\n")
+    assert _piped_install(sandbox, "--no-up", cwd=here).returncode == 0
+    result = _demo(sandbox, here / "demo", "uninstall", "--yes")
+    assert result.returncode == 0, result.stderr
+    assert sorted(path.name for path in here.iterdir()) == ["notes.txt"]
+    calls = (sandbox.root / "docker.log").read_text()
+    assert calls.count("down --volumes --remove-orphans --rmi all") == 2, calls
+
+
+def test_uninstall_removes_a_directory_it_created(sandbox: Sandbox) -> None:
+    assert _piped_install(sandbox, "--no-up", "--dir", "target").returncode == 0
+    target = sandbox.root / "target"
+    assert _demo(sandbox, target / "demo", "uninstall", "-y").returncode == 0
+    assert not target.exists()
+
+
+def test_uninstall_keeps_a_checkout_it_did_not_create(sandbox: Sandbox) -> None:
+    assert sandbox.run("--no-up").returncode == 0
+    result = _demo(sandbox, sandbox.checkout, "uninstall", "-y")
+    assert result.returncode == 0, result.stderr
+    assert (sandbox.checkout / "install.sh").is_file()
+    assert "did not create it" in result.stdout
+    assert "--rmi all" in (sandbox.root / "docker.log").read_text()
+
+
+# --------------------------------------------------------------- progress
+
+
+def _progress(kind: str, output: str, tmp_path: Path) -> str:
+    out = tmp_path / "out.txt"
+    out.write_text(output)
+    return subprocess.run(
+        ["bash", "-c", f'source "{ROOT}/deploy/compose/ui.sh"; ui_progress_of {kind} "{out}"'],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+
+def test_progress_counts_pulled_images(tmp_path: Path) -> None:
+    output = "postgres Pulling\nminio Pulling\nui Pulling\nminio Pulled\npostgres Pulled\n"
+    assert _progress("pull", output, tmp_path) == "2 3"
+
+
+def test_progress_counts_build_steps(tmp_path: Path) -> None:
+    output = (
+        "#5 [api 1/4] FROM base\n#6 [worker 1/2] FROM base\n"
+        "#7 [api 3/4] RUN pip install\n#8 [worker 2/2] COPY . .\n#7 DONE 2.1s\n"
+    )
+    assert _progress("build", output, tmp_path) == "5 6"
+
+
+def test_progress_is_zero_for_output_it_cannot_read(tmp_path: Path) -> None:
+    assert _progress("pull", "something else\n", tmp_path) == "0 0"
+    assert _progress("build", "", tmp_path) == "0 0"
+
+
+def test_a_failing_command_keeps_its_status_and_its_output_in_the_log(tmp_path: Path) -> None:
+    log = tmp_path / "up.log"
+    result = subprocess.run(
+        ["bash", "-c", f'set -euo pipefail; source "{ROOT}/deploy/compose/ui.sh"; '
+         'ui_run build "Building" bash -c "echo boom; exit 3" || echo "status=$?"'],
+        env={**os.environ, "HEGEMONY_DEMO_LOG": str(log), "NO_COLOR": "1"},
+        capture_output=True,
+        text=True,
+    )  # fmt: skip
+    assert "status=3" in result.stdout
+    assert "boom" in log.read_text()
 
 
 # ----------------------------------------------------------------- compose.sh
@@ -709,8 +862,9 @@ def test_up_changes_nothing_when_the_local_build_cannot_start(sandbox: Sandbox) 
 def test_up_builds_the_platform_before_the_demo_images() -> None:
     up = (ROOT / "deploy/compose/up.sh").read_text()
     platform_build = up.index("build api worker scheduler ui")
-    assert platform_build < up.index('"$compose" build --quiet api worker')
-    assert "HEGEMONY_DEMO_OVERLAYS=none" in up[up.rindex("\n", 0, platform_build) :]
+    assert platform_build < up.index('"$compose" --progress plain build api worker \\\n')
+    line_before = up.rindex("\n", 0, up.rindex("\n", 0, platform_build))
+    assert "HEGEMONY_DEMO_OVERLAYS=none" in up[line_before:]
 
 
 def test_compose_gives_an_older_install_a_registry_token_key(sandbox: Sandbox) -> None:

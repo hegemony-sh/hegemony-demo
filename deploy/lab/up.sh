@@ -21,7 +21,8 @@ die() { ui_die "$*"; }
 
 ui_step 🧪 "Starting the lab (routers, servers, Gitea, Mailpit, lab console) ..."
 attempt=1
-until "$lab" up -d --build --quiet-pull --wait --wait-timeout "${HEGEMONY_LAB_WAIT_SECONDS:-300}"; do
+until ui_run build "Building and starting the lab" \
+  "$lab" --progress plain up -d --build --quiet-pull --wait --wait-timeout "${HEGEMONY_LAB_WAIT_SECONDS:-300}"; do
   if (( attempt >= 3 )); then
     die "the lab did not start 3 times. See: deploy/lab/lab.sh ps   and docs/troubleshooting.md"
   fi

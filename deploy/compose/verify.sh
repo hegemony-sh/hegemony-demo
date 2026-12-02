@@ -72,7 +72,7 @@ else
 fi
 
 if HEGEMONY_LAB_CONVERGE_SECONDS="${HEGEMONY_LAB_CONVERGE_SECONDS:-60}" \
-  "$lab_dir/check.sh" >/dev/null 2>&1; then
+  HEGEMONY_UI_STEPS="" "$lab_dir/check.sh" >/dev/null 2>&1; then
   result PASS "lab network converged" "OSPF, eBGP, services LAN"
 else
   result FAIL "lab network converged" "see: deploy/lab/check.sh"

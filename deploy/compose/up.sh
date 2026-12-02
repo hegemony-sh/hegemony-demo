@@ -77,9 +77,24 @@ mv "$local_env.tmp" "$local_env"
 unset recorded
 export HEGEMONY_PLATFORM_BUILD="$platform_build"
 
+# The log of this bring-up (install.sh passes its own), and the step numbers:
+# 9 steps for a release, 10 for a local build. install.sh counts on from its
+# own steps; run on its own, this counts from 1.
+mkdir -p "$compose_dir/.local"
+export HEGEMONY_DEMO_LOG="${HEGEMONY_DEMO_LOG:-$compose_dir/.local/up.log}"
+if [[ -z "${HEGEMONY_UI_STEPS:-}" ]]; then
+  step_file="$(mktemp)"
+  export HEGEMONY_UI_STEP_FILE="$step_file"
+  if [[ "${HEGEMONY_PLATFORM_BUILD:-release}" == local ]]; then
+    export HEGEMONY_UI_STEPS=10
+  else
+    export HEGEMONY_UI_STEPS=9
+  fi
+fi
+
 registry_config=""
 cleanup() { [[ -z "$registry_config" ]] || rm -rf "$registry_config"; }
-trap cleanup EXIT
+trap 'cleanup; [[ -z "${step_file:-}" ]] || rm -f "$step_file"' EXIT
 
 # The caller's own DOCKER_CONFIG, put back once the temporary login is gone.
 caller_docker_config="${DOCKER_CONFIG-}"
@@ -111,7 +126,8 @@ ui_step 📦 "Pulling images (the first time takes a few minutes) ..."
 # A registry can drop one connection out of many parallel pulls. Images that
 # already arrived stay in the cache, so another attempt only fetches the rest.
 pull_attempt=1
-until HEGEMONY_DEMO_OVERLAYS=none "$compose" pull --quiet --ignore-buildable; do
+until HEGEMONY_DEMO_OVERLAYS=none ui_run pull "Pulling images" \
+  "$compose" --progress plain pull --ignore-buildable; do
   if (( pull_attempt >= 3 )); then
     die "pulling images failed 3 times. Check the network connection to the
        registries above. If the failing images are ghcr.io/hegemony-sh ones
@@ -127,7 +143,10 @@ ui_ok "Images pulled"
 if [[ "$platform_build" == local ]]; then
   ui_step 🧱 "Building the platform images from the platform checkout (the first time takes a while) ..."
   # migrate runs the api image, so building api covers it.
-  HEGEMONY_DEMO_OVERLAYS=none "$compose" build api worker scheduler ui
+  HEGEMONY_DEMO_OVERLAYS=none ui_run build "Building the platform images" \
+    "$compose" --progress plain build api worker scheduler ui \
+    || die "building the platform images failed (the output: $HEGEMONY_DEMO_LOG)"
+  ui_ok "Platform images built"
   # The released wheels need the SDK of the pinned release; this platform has
   # the SDK of the plugin checkouts beside it, so the wheels come from there.
   ui_step 🧩 "Building plugin wheels from the plugin checkouts ..."
@@ -138,7 +157,8 @@ else
 fi
 
 ui_step 🔨 "Building the demo images ..."
-"$compose" build --quiet api worker
+ui_run build "Building the demo images" "$compose" --progress plain build api worker \
+  || die "building the demo images failed (the output: $HEGEMONY_DEMO_LOG)"
 ui_ok "Demo images built"
 
 cleanup
@@ -154,7 +174,9 @@ ui_step 💾 "Migrating the database ..."
 ui_ok "Database up to date"
 
 ui_step 🚀 "Starting the stack ..."
-"$compose" up -d --remove-orphans
+ui_run spin "Starting the containers" "$compose" up -d --remove-orphans \
+  || die "starting the stack failed (the output: $HEGEMONY_DEMO_LOG)"
+ui_ok "Containers started"
 
 ui_step ⏳ "Waiting for the API (the first start imports the demo data) ..."
 waited=$SECONDS
