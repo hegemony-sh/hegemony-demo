@@ -49,7 +49,7 @@ case "$1" in
     [ "$2" = version ] && { echo "${FAKE_COMPOSE:-2.29.1}"; exit 0; }
     echo "tag=${HEGEMONY_IMAGE_TAG:-} docker $*" >> "${FAKE_LOG:-/dev/null}"
     exit 0 ;;
-  ps) exit 0 ;;
+  ps) [ -z "${FAKE_CONTAINERS:-}" ] || echo "$FAKE_CONTAINERS"; exit 0 ;;
 esac
 exit 0
 """
@@ -662,6 +662,20 @@ def test_uninstall_cleans_up_an_install_that_stopped_before_configuring(
     assert result.returncode == 0, result.stderr
     assert sorted(path.name for path in here.iterdir()) == ["notes.txt"]
     assert not (sandbox.root / "docker.log").exists(), "nothing was started, so nothing to stop"
+
+
+def test_uninstall_deletes_nothing_when_the_settings_went_but_the_containers_stayed(
+    sandbox: Sandbox,
+) -> None:
+    here = sandbox.root / "here"
+    here.mkdir()
+    assert _piped_install(sandbox, "--no-up", "--dir", ".", cwd=here).returncode == 0
+    (here / "demo/deploy/compose/.local/demo.env").unlink()
+    before = sorted(path.name for path in here.iterdir())
+    result = _demo(sandbox, here / "demo", "uninstall", "--yes", FAKE_CONTAINERS="abc123")
+    assert result.returncode == 1
+    assert "docker compose -p hegemony-demo down --volumes" in result.stderr
+    assert sorted(path.name for path in here.iterdir()) == before
 
 
 def test_uninstall_keeps_a_demo_checkout_it_did_not_clone(sandbox: Sandbox) -> None:

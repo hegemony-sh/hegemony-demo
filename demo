@@ -88,10 +88,23 @@ fi
 
 uninstall() {
   platform_dir="$(local_value HEGEMONY_PLATFORM_DIR)"
-  # No local settings: install.sh stopped before writing them, so nothing
-  # was started, and its platform clone, if any, is in the usual place.
+  # No local settings: compose.sh cannot run, so ask Docker directly. When
+  # the demo's containers are there (the settings were deleted later), stop
+  # before deleting anything. When none are, install.sh stopped before
+  # starting it, and its platform clone, if any, is in the usual place.
   configured=1
-  [[ -f "$local_env" ]] || configured=0
+  if [[ ! -f "$local_env" ]]; then
+    configured=0
+    local project
+    for project in hegemony-demo hegemony-lab; do
+      if [[ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$project" 2>/dev/null)" ]]; then
+        ui_die "the demo's containers are still there, but its settings ($local_env) are gone,
+       so ./demo cannot remove them. Remove them, then run ./demo uninstall again:
+         docker compose -p hegemony-demo down --volumes --remove-orphans
+         docker compose -p hegemony-lab down --volumes --remove-orphans"
+      fi
+    done
+  fi
   [[ -n "$platform_dir" || -z "$install_dir" ]] || platform_dir="$install_dir/platform"
   # install.sh marks each checkout it cloned with .hegemony-demo-clone; a
   # checkout without the mark is someone's own and stays, with its files.
