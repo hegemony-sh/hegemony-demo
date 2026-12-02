@@ -487,7 +487,7 @@ main() {
     '') err "no HEGEMONY_PLATFORM_VERSION in $demo_root/platform.env" ;;
     placeholder-*)
       err "this demo version pins no platform release yet ($version).
-       Set HEGEMONY_PLATFORM_VERSION to the release to run, e.g. HEGEMONY_PLATFORM_VERSION=1.0.0"
+       Set HEGEMONY_PLATFORM_VERSION to the release to run, e.g. HEGEMONY_PLATFORM_VERSION=X.Y.Z"
       ;;
   esac
   case "$version" in
