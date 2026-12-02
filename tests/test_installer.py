@@ -688,6 +688,17 @@ def test_uninstall_deletes_nothing_when_the_settings_went_but_the_containers_sta
     assert sorted(path.name for path in here.iterdir()) == before
 
 
+def test_uninstall_of_an_unconfigured_checkout_claims_no_images_deleted(
+    sandbox: Sandbox,
+) -> None:
+    # A checkout someone cloned, never installed: no settings, no marker.
+    result = _demo(sandbox, sandbox.checkout, "uninstall", "--yes")
+    assert result.returncode == 0, result.stderr
+    assert "images deleted" not in result.stdout + result.stderr
+    assert "Nothing of the demo was in Docker" in result.stdout
+    assert (sandbox.checkout / "install.sh").is_file()
+
+
 def test_uninstall_keeps_a_demo_checkout_it_did_not_clone(sandbox: Sandbox) -> None:
     assert _piped_install(sandbox, "--no-up", "--dir", "target").returncode == 0
     target = sandbox.root / "target"

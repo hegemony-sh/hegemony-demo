@@ -170,7 +170,11 @@ uninstall() {
       ui_ok "Removed $install_dir (install.sh created it, and it is empty now)"
     fi
   else
-    ui_ok "Containers, data and images deleted"
+    if ((configured)); then
+      ui_ok "Containers, data and images deleted"
+    else
+      ui_ok "Nothing of the demo was in Docker"
+    fi
   fi
   if ((own_root == 0)); then
     ui_info "Delete the checkout yourself if you no longer need it: rm -rf $root"
