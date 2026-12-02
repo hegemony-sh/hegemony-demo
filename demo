@@ -88,11 +88,27 @@ uninstall() {
   # checkout without the mark is someone's own and stays, with its files.
   own_root=0 own_platform=0
   [[ -z "$install_dir" || ! -f "$root/.hegemony-demo-clone" ]] || own_root=1
-  [[ -z "$install_dir" || -z "$platform_dir" || ! -f "$platform_dir/.hegemony-demo-clone" ]] || own_platform=1
+  # The platform clone counts only as this install's own platform/ folder: a
+  # checkout HEGEMONY_PLATFORM_DIR named elsewhere stays, marked or not.
+  if [[ -n "$install_dir" && -n "$platform_dir" && -f "$platform_dir/.hegemony-demo-clone" ]] \
+    && [[ "$(cd -- "$platform_dir" 2>/dev/null && pwd -P)" == "$(cd -- "$install_dir" && pwd -P)/platform" ]]; then
+    own_platform=1
+  fi
   ui_step 🧹 "Removing the demo deletes:"
   item "its containers and their data: every run, approval and setting"
   item "its container images (about 6 GiB; ones other containers use stay)"
-  ((own_root == 0)) || item "$root"
+  if ((own_root == 1)); then
+    item "$root"
+    # Files someone added or changed in the checkout go with it: name them.
+    # Not counting what the demo itself writes there.
+    changed="$(git -C "$root" status --porcelain -- . ':!.hegemony-demo-clone' \
+      ':!deploy/compose/.local' ':!deploy/compose/plugin-wheels' ':!deploy/lab/inventory' \
+      ':!deploy/lab/inventory.ref' 2>/dev/null || true)"
+    if [[ -n "$changed" ]]; then
+      ui_warn "$(grep -c . <<<"$changed") changed or new file(s) in $root go too, e.g.:"
+      head -n 5 <<<"$changed" | sed 's/^/        /' >&2
+    fi
+  fi
   ((own_platform == 0)) || item "$platform_dir"
   [[ -z "$install_dir" ]] || item "$install_dir/install.log"
   ((own_root == 1)) || ui_info "This checkout stays: install.sh did not clone it ($root)."

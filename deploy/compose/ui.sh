@@ -153,8 +153,10 @@ ui_progress_tick() {
 # How far a command is, read from its output so far: "done total".
 #   pull:  images pulled of the images being pulled ("<name> Pulling" and
 #          "<name> Pulled" lines of `docker compose --progress plain pull`)
-#   build: build steps done of all steps ("#12 [api 3/9] RUN ..." lines of
-#          a BuildKit plain build), the last step seen of each image
+#   build: build steps finished of all steps. A BuildKit plain build names
+#          each step when it starts ("#12 [api builder 3/9] RUN ...") and
+#          reports it finished ("#12 DONE 2.1s" or "#12 CACHED"); the total
+#          is the step count of each stage seen so far
 #   other: nothing, a spinner only
 ui_progress_of() { # kind file
   case "$1" in
@@ -163,9 +165,21 @@ ui_progress_of() { # kind file
         END { t = 0; d = 0; for (s in seen) t++; for (s in done) d++; print d, t }' "$2"
       ;;
     build)
-      grep -oE '\[[A-Za-z0-9_.-]+ [0-9]+/[0-9]+\]' "$2" 2>/dev/null \
-        | tr -d '[]' | awk '{ split($2, a, "/"); if (a[1] > k[$1]) k[$1] = a[1]; n[$1] = a[2] }
-          END { d = 0; t = 0; for (s in n) { d += k[s]; t += n[s] } print d, t }'
+      awk '
+        /^#[0-9]+ \[/ && match($0, /[0-9]+\/[0-9]+\]/) {
+          # The stage: everything in the brackets before "k/n".
+          stage = substr($0, index($0, "[") + 1, RSTART - index($0, "[") - 1)
+          n = substr($0, RSTART, RLENGTH - 1); sub(/^[0-9]+\//, "", n)
+          total[stage] = n; step[$1] = stage
+        }
+        ($2 == "DONE" || $2 == "CACHED") && ($1 in step) && !($1 in finished) { finished[$1] = 1 }
+        END {
+          t = 0; d = 0
+          for (s in total) t += total[s]
+          for (v in finished) d++
+          if (d > t) d = t
+          print d, t
+        }' "$2" 2>/dev/null || echo 0 0
       ;;
     *) echo 0 0 ;;
   esac

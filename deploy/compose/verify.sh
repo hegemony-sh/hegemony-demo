@@ -25,6 +25,7 @@ source "$compose_dir/ui.sh"
 
 failures=0
 result() { # PASS|WARN|FAIL check detail
+  ui_log "$1 $2${3:+ ($3)}"
   if ((ui_fancy)); then
     local mark
     case "$1" in

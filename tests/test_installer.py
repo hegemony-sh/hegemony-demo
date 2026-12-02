@@ -544,6 +544,18 @@ def test_the_plan_says_when_the_ui_listens_beyond_this_machine(sandbox: Sandbox)
     assert "on 127.0.0.1 only" in result.stdout
 
 
+def test_the_plan_names_where_the_platform_goes(sandbox: Sandbox) -> None:
+    result = sandbox.run("--preflight")
+    assert f"Platform at: {sandbox.platform}" in result.stdout
+    env = dict(sandbox.env)
+    del env["HEGEMONY_PLATFORM_DIR"]
+    sandbox.env = env
+    result = sandbox.run("--preflight")
+    assert (
+        f"Platform at: {sandbox.checkout.parent}/hegemony (beside this checkout)" in result.stdout
+    )
+
+
 def test_the_steps_are_numbered(sandbox: Sandbox) -> None:
     result = sandbox.run("--preflight")
     assert "[hegemony-demo] [1/12] Checking this machine ..." in result.stdout
@@ -624,6 +636,21 @@ def test_uninstall_keeps_a_demo_checkout_it_did_not_clone(sandbox: Sandbox) -> N
     assert "did not clone it" in result.stdout
 
 
+def test_uninstall_keeps_a_marked_platform_checkout_elsewhere(sandbox: Sandbox) -> None:
+    assert _piped_install(sandbox, "--no-up", "--dir", "target").returncode == 0
+    target = sandbox.root / "target"
+    # Another install's platform clone, named in this install's settings.
+    elsewhere = sandbox.root / "other" / "platform"
+    elsewhere.mkdir(parents=True)
+    (elsewhere / ".hegemony-demo-clone").touch()
+    local = target / "demo/deploy/compose/.local/demo.env"
+    local.write_text(local.read_text().replace(f"={target / 'platform'}", f"={elsewhere}"))
+    result = _demo(sandbox, target / "demo", "uninstall", "-y")
+    assert result.returncode == 0, result.stderr
+    assert (elsewhere / ".hegemony-demo-clone").exists()
+    assert str(elsewhere) not in result.stdout.split("Delete all of this?")[0]
+
+
 def test_uninstall_removes_a_directory_it_created(sandbox: Sandbox) -> None:
     assert _piped_install(sandbox, "--no-up", "--dir", "target").returncode == 0
     target = sandbox.root / "target"
@@ -659,12 +686,25 @@ def test_progress_counts_pulled_images(tmp_path: Path) -> None:
     assert _progress("pull", output, tmp_path) == "2 3"
 
 
-def test_progress_counts_build_steps(tmp_path: Path) -> None:
+def test_progress_counts_only_finished_build_steps(tmp_path: Path) -> None:
+    # A step's header comes when it starts; only DONE or CACHED finish it.
     output = (
         "#5 [api 1/4] FROM base\n#6 [worker 1/2] FROM base\n"
         "#7 [api 3/4] RUN pip install\n#8 [worker 2/2] COPY . .\n#7 DONE 2.1s\n"
     )
-    assert _progress("build", output, tmp_path) == "5 6"
+    assert _progress("build", output, tmp_path) == "1 6"
+    output += (
+        "#5 CACHED\n#6 DONE 0.1s\n#7 DONE 2.1s\n#4 [internal] load .dockerignore\n#4 DONE 0.0s\n"
+    )
+    assert _progress("build", output, tmp_path) == "3 6"
+
+
+def test_progress_counts_the_stages_of_a_multi_stage_build(tmp_path: Path) -> None:
+    output = (
+        "#5 [api builder 1/3] FROM python\n#5 DONE 1.0s\n"
+        "#6 [api stage-1 1/2] FROM python\n#6 CACHED\n#7 [api builder 2/3] RUN make\n"
+    )
+    assert _progress("build", output, tmp_path) == "2 5"
 
 
 def test_progress_is_zero_for_output_it_cannot_read(tmp_path: Path) -> None:

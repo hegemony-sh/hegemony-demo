@@ -653,6 +653,14 @@ show_plan() { # install_dir
     plan_row "Directory" "$1" "exists; adds demo/, platform/ and install.log, leaves the rest"
   fi
   plan_row "Demo" "hegemony-demo $DEMO_REF"
+  # Where the platform checkout goes, as main decides it.
+  if [ -n "${HEGEMONY_PLATFORM_DIR:-}" ]; then
+    plan_row "Platform at" "$HEGEMONY_PLATFORM_DIR" "your checkout, used as it is"
+  elif [ -n "$own" ]; then
+    plan_row "Platform at" "$(cd -- "$(own_checkout)/.." && pwd)/hegemony" "beside this checkout"
+  else
+    plan_row "Platform at" "$1/platform"
+  fi
   platform=$(planned_platform_version)
   case "$platform" in
     '' | placeholder-*) plan_row "Platform" "the release the demo pins" ;;
@@ -672,7 +680,7 @@ show_plan() { # install_dir
     fi
     plan_row "Takes" "about $FIRST_RUN_MINUTES minutes the first time"
   fi
-  plan_row "Writes" "only in that directory and in Docker" "nothing system-wide, no sudo"
+  plan_row "Writes" "only in the folders above and in Docker" "nothing system-wide, no sudo"
   if [ -n "$own" ]; then
     plan_row "Log" "deploy/compose/.local/install.log" "every step and command output"
   else

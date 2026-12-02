@@ -150,10 +150,15 @@ if [[ "$platform_build" == local ]]; then
   # The released wheels need the SDK of the pinned release; this platform has
   # the SDK of the plugin checkouts beside it, so the wheels come from there.
   ui_step 🧩 "Building plugin wheels from the plugin checkouts ..."
-  "$compose_dir/build-wheels.sh" "$build_dir" ghcr.io/hegemony-sh/hegemony/api:local
+  ui_run spin "Building plugin wheels" \
+    "$compose_dir/build-wheels.sh" "$build_dir" ghcr.io/hegemony-sh/hegemony/api:local \
+    || die "building the plugin wheels failed (the output: $HEGEMONY_DEMO_LOG)"
+  ui_ok "Plugin wheels built"
 else
   ui_step 🧩 "Fetching plugin wheels ..."
-  "$compose_dir/fetch-wheels.sh"
+  ui_run spin "Fetching plugin wheels" "$compose_dir/fetch-wheels.sh" \
+    || die "fetching the plugin wheels failed (the output: $HEGEMONY_DEMO_LOG)"
+  ui_ok "Plugin wheels ready"
 fi
 
 ui_step 🔨 "Building the demo images ..."
@@ -170,7 +175,8 @@ else
 fi
 
 ui_step 💾 "Migrating the database ..."
-"$compose" run --rm --quiet-pull migrate >/dev/null
+ui_run spin "Migrating the database" "$compose" run --rm --quiet-pull migrate \
+  || die "migrating the database failed (the output: $HEGEMONY_DEMO_LOG)"
 ui_ok "Database up to date"
 
 ui_step 🚀 "Starting the stack ..."
