@@ -126,7 +126,12 @@ uninstall() {
   fi
   ui_step 🧹 "Removing the demo deletes:"
   item "its containers and their data: every run, approval and setting"
-  item "its container images (about 6 GiB; ones other containers use stay)"
+  if ((configured)); then
+    item "its container images (about 6 GiB; ones other containers use stay)"
+  else
+    ui_warn "Without its settings, ./demo cannot find the demo's images; any that were
+       downloaded stay. List them with: docker images | grep hegemony"
+  fi
   if ((own_root == 1)); then
     item "$root"
     # Files someone added or changed in the checkout go with it: name them.
@@ -147,7 +152,7 @@ uninstall() {
   if ((configured)); then
     stop --volumes --remove-orphans --rmi all
   else
-    ui_info "The demo was never started: no containers or images to delete."
+    ui_info "No containers or data of the demo in Docker; its images, if any, stay."
   fi
   if [[ -n "$install_dir" ]]; then
     ui_step 🧹 "Deleting the files ..."

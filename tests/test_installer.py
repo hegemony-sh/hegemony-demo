@@ -665,6 +665,7 @@ def test_uninstall_cleans_up_an_install_that_stopped_before_configuring(
     assert result.returncode == 0, result.stderr
     assert sorted(path.name for path in here.iterdir()) == ["notes.txt"]
     assert not (sandbox.root / "docker.log").exists(), "nothing was started, so nothing to stop"
+    assert "images" in result.stderr and "stay" in result.stderr
 
 
 def test_uninstall_deletes_nothing_when_the_settings_went_but_the_containers_stayed(
