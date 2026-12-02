@@ -69,7 +69,8 @@ jobs:
       # its docker-publish workflow (started by the release tag, about 15
       # minutes) has pushed the images. The Check and E2E runs started below
       # pull those images, so wait until every one is published under the
-      # release's version. Anonymous reads: the images are public.
+      # release's version. Anonymous reads: the images are public. Each request
+      # gives up after 20 s, so a stalled connection costs one check, not the step.
       - name: Wait for the platform's images
         if: steps.pin.outputs.changed == 'true'
         timeout-minutes: 75
@@ -83,9 +84,9 @@ jobs:
             missing=""
             for image in $IMAGES; do
               repo="hegemony-sh/hegemony/${image}"
-              token="$(curl -fsS --proto '=https' "https://ghcr.io/token?scope=repository:${repo}:pull" \
+              token="$(curl -fsS --proto '=https' --max-time 20 "https://ghcr.io/token?scope=repository:${repo}:pull" \
                 | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])' || true)"
-              code="$(curl -sS -I -o /dev/null -w '%{http_code}' --proto '=https' \
+              code="$(curl -sS -I -o /dev/null -w '%{http_code}' --proto '=https' --max-time 20 \
                 -H "Authorization: Bearer ${token}" -H "Accept: ${accept}" \
                 "https://ghcr.io/v2/${repo}/manifests/${VERSION}" || true)"
               [ "$code" = 200 ] || missing="${missing} ${image}"
