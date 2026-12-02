@@ -49,7 +49,10 @@ case "$1" in
     [ "$2" = version ] && { echo "${FAKE_COMPOSE:-2.29.1}"; exit 0; }
     echo "tag=${HEGEMONY_IMAGE_TAG:-} docker $*" >> "${FAKE_LOG:-/dev/null}"
     exit 0 ;;
-  ps) [ -z "${FAKE_CONTAINERS:-}" ] || echo "$FAKE_CONTAINERS"; exit 0 ;;
+  ps)
+    [ "${FAKE_DOCKER_DOWN:-0}" = 1 ] && exit 1
+    [ -z "${FAKE_CONTAINERS:-}" ] || echo "$FAKE_CONTAINERS"; exit 0 ;;
+  volume) [ -z "${FAKE_VOLUMES:-}" ] || echo "$FAKE_VOLUMES"; exit 0 ;;
 esac
 exit 0
 """
@@ -672,9 +675,15 @@ def test_uninstall_deletes_nothing_when_the_settings_went_but_the_containers_sta
     assert _piped_install(sandbox, "--no-up", "--dir", ".", cwd=here).returncode == 0
     (here / "demo/deploy/compose/.local/demo.env").unlink()
     before = sorted(path.name for path in here.iterdir())
-    result = _demo(sandbox, here / "demo", "uninstall", "--yes", FAKE_CONTAINERS="abc123")
+    for left in ({"FAKE_CONTAINERS": "abc123"}, {"FAKE_VOLUMES": "hegemony-demo_db"}):
+        result = _demo(sandbox, here / "demo", "uninstall", "--yes", **left)
+        assert result.returncode == 1, left
+        assert "docker compose -p hegemony-demo down --volumes" in result.stderr
+        assert sorted(path.name for path in here.iterdir()) == before
+    # Docker cannot answer: nothing is deleted either.
+    result = _demo(sandbox, here / "demo", "uninstall", "--yes", FAKE_DOCKER_DOWN="1")
     assert result.returncode == 1
-    assert "docker compose -p hegemony-demo down --volumes" in result.stderr
+    assert "cannot ask Docker" in result.stderr
     assert sorted(path.name for path in here.iterdir()) == before
 
 
