@@ -17,7 +17,26 @@
 // Dependabot writes its own commit message and cannot be told to wrap it. Its
 // first body line links the package by name, so a long package name runs past
 // body-max-line-length. It sends the security updates for uv.lock here.
-const DEPENDABOT_SIGNOFF = /^Signed-off-by: dependabot\[bot\] <support@github\.com>$/m;
+//
+// Skip a commit only when the whole message has Dependabot's shape: its subject
+// (`Bump ...`, or `<type>(deps): Bump ...` once it copies the repository's
+// Conventional Commits style), its `updated-dependencies:` block, and its
+// sign-off as the last line and the only one. Text quoted from a Dependabot
+// commit into a person's commit does not end that commit alone: the DCO puts
+// the person's own sign-off after it, so their commit is still linted.
+const DEPENDABOT_SUBJECT = /^(?:[a-z]+\(deps(?:-dev)?\): )?[Bb]ump \S/;
+const DEPENDABOT_SIGNOFF = "Signed-off-by: dependabot[bot] <support@github.com>";
+
+function isDependabotCommit(message) {
+  const lines = message.trimEnd().split(/\r?\n/);
+  const signOffs = lines.filter((line) => line.startsWith("Signed-off-by:"));
+  return (
+    DEPENDABOT_SUBJECT.test(lines[0]) &&
+    lines.includes("updated-dependencies:") &&
+    signOffs.length === 1 &&
+    lines.at(-1) === DEPENDABOT_SIGNOFF
+  );
+}
 
 // Scopes are free-form, so nobody has to look up a list: one or more
 // comma-separated names (generator, lab, stories,docs), each lower-case
@@ -47,7 +66,7 @@ export default {
 
   plugins: [{ rules: { "scope-format": scopeFormat } }],
 
-  ignores: [(message) => DEPENDABOT_SIGNOFF.test(message)],
+  ignores: [(message) => isDependabotCommit(message)],
 
   rules: {
     // Any scope, in one shape: see SCOPE above.
