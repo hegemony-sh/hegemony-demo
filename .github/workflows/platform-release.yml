@@ -11,6 +11,9 @@
 # the platform/<version> branch. The dispatch payload is not used: the
 # release comes from the platform's published releases, never from the event.
 #
+# The images of a release are published a few minutes after its
+# announcement, so the workflow waits for them before it starts any check.
+#
 # A pull request opened with the workflow token starts no workflow, so this
 # workflow starts the Check and E2E workflows on the branch itself; their
 # results show on the pull request. Running it again for a version whose
@@ -61,6 +64,41 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
             git --no-pager diff -- platform.env
           fi
+
+      # The platform announces a release when its release job ends, before
+      # its docker-publish workflow (started by the release tag, about 15
+      # minutes) has pushed the images. The Check and E2E runs started below
+      # pull those images, so wait until every one is published under the
+      # release's version. Anonymous reads: the images are public.
+      - name: Wait for the platform's images
+        if: steps.pin.outputs.changed == 'true'
+        timeout-minutes: 75
+        env:
+          VERSION: ${{ steps.pin.outputs.version }}
+          IMAGES: api worker scheduler ui egress-nflog
+        run: |
+          set -euo pipefail
+          accept="application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json"
+          for attempt in $(seq 1 140); do
+            missing=""
+            for image in $IMAGES; do
+              repo="hegemony-sh/hegemony/${image}"
+              token="$(curl -fsS --proto '=https' "https://ghcr.io/token?scope=repository:${repo}:pull" \
+                | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])' || true)"
+              code="$(curl -sS -I -o /dev/null -w '%{http_code}' --proto '=https' \
+                -H "Authorization: Bearer ${token}" -H "Accept: ${accept}" \
+                "https://ghcr.io/v2/${repo}/manifests/${VERSION}" || true)"
+              [ "$code" = 200 ] || missing="${missing} ${image}"
+            done
+            if [ -z "$missing" ]; then
+              echo "every platform ${VERSION} image is published"
+              exit 0
+            fi
+            echo "check ${attempt}: not published yet:${missing}; checking again in 30 s"
+            sleep 30
+          done
+          echo "::error::platform ${VERSION} images still missing after 70 minutes:${missing}"
+          exit 1
 
       - name: Push the branch, open the pull request, start the checks
         if: steps.pin.outputs.changed == 'true'

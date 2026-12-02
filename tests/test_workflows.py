@@ -38,3 +38,21 @@ def test_workflows_default_to_read_only_permissions() -> None:
     for workflow in WORKFLOWS:
         permissions = yaml.safe_load(workflow.read_text()).get("permissions")
         assert permissions in ({}, {"contents": "read"}), workflow.name
+
+
+def test_the_adopt_workflow_waits_for_the_images_before_the_checks() -> None:
+    """The platform announces a release before its images are published.
+
+    The Check and E2E runs the adopt workflow starts pull the release's
+    images, so a wait for every platform image comes first, under the same
+    condition as the step that starts them.
+    """
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "platform-release.yml").read_text())
+    steps = workflow["jobs"]["adopt"]["steps"]
+    names = [step.get("name") for step in steps]
+    wait = steps[names.index("Wait for the platform's images")]
+    push = steps[names.index("Push the branch, open the pull request, start the checks")]
+    assert names.index(wait["name"]) < names.index(push["name"])
+    assert wait["if"] == push["if"]
+    assert wait["env"]["IMAGES"].split() == ["api", "worker", "scheduler", "ui", "egress-nflog"]
+    assert "manifests/${VERSION}" in wait["run"]
