@@ -268,8 +268,10 @@ usage() {
 Hegemony demo installer.
 
 Usage: install.sh [options]
-  --dir <dir>     where to install (env HEGEMONY_DEMO_DIR); without it the
-                  installer asks, suggesting the current directory
+  --dir <dir>     install into exactly this directory (env HEGEMONY_DEMO_DIR).
+                  Without it the installer asks, suggesting ./hegemony-demo;
+                  a folder typed there gets a hegemony-demo folder inside it.
+                  Off a terminal it uses ./hegemony-demo.
   --ref <ref>     demo tag or branch (env HEGEMONY_DEMO_REF; default: this installer's
                   release, or main)
   --preflight     check this machine and stop
@@ -629,11 +631,11 @@ show_plan() { # install_dir
   elif [ -f "$1/demo/deploy/compose/.local/demo.env" ]; then
     plan_row "Directory" "$1" "already installed: update it, keep its data and password"
   elif [ ! -e "$1" ]; then
-    plan_row "Directory" "$1" "created"
+    plan_row "Directory" "$1" "new folder"
   elif [ -z "$(ls -A "$1" 2>/dev/null)" ]; then
     plan_row "Directory" "$1" "empty"
   else
-    plan_row "Directory" "$1" "adds demo/, platform/ and install.log; leaves the rest"
+    plan_row "Directory" "$1" "exists; adds demo/, platform/ and install.log, leaves the rest"
   fi
   plan_row "Demo" "hegemony-demo $DEMO_REF"
   platform=$(planned_platform_version)
@@ -663,35 +665,52 @@ can_ask() {
   [ "${HEGEMONY_ASSUME_YES:-0}" != 1 ] && [ -t 1 ] && (: </dev/tty) 2>/dev/null
 }
 
-# The install directory: the current one, or the one an earlier run of the
-# old default (./hegemony-demo) used; on a terminal the person can type
-# another. A relative path or ~ is taken from here.
+# The install directory: always a folder named hegemony-demo, by default in
+# the current directory. On a terminal the person can type another parent
+# folder (created if missing); the demo then goes into hegemony-demo inside
+# it, unless the path they type already ends in hegemony-demo. Run inside an
+# install, that install is the default.
 choose_dir() {
-  default=$(pwd)
-  if [ -f "$default/hegemony-demo/.hegemony-demo" ] || [ -d "$default/hegemony-demo/demo/.git" ]; then
-    default="$default/hegemony-demo"
+  here=$(pwd)
+  if [ -f "$here/.hegemony-demo" ]; then
+    default=$here
+  else
+    default="$here/hegemony-demo"
   fi
   install_dir=$default
   if can_ask; then
+    shown=./hegemony-demo
+    [ "$default" != "$here" ] || shown=.
     if [ "$FANCY" = 1 ]; then
-      printf '\n%s%sInstall into%s %s%s%s\n   %sEnter keeps it, or type another directory (created if missing):%s ' \
-        "$(emoji 📁)" "$B" "$R" "$B$CYAN" "$default" "$R" "$D" "$R"
+      printf '\n%s%sWhere should the demo go?%s\n' "$(emoji 📁)" "$B" "$R"
+      printf '   Enter installs into %s%s%s   %s(%s)%s\n' "$B$CYAN" "$shown" "$R" "$D" "$default" "$R"
+      printf '   %sOr type a folder; the demo goes into a new hegemony-demo folder inside it:%s ' "$D" "$R"
     else
-      printf '[hegemony-demo] Install into [%s]: ' "$default"
+      printf '[hegemony-demo] Install into %s (%s). Enter keeps it, or type a folder\n' "$shown" "$default"
+      printf '[hegemony-demo] (the demo goes into hegemony-demo inside it): '
     fi
     answer=""
     read -r answer </dev/tty || answer=""
-    [ -z "$answer" ] || install_dir=$answer
+    if [ -n "$answer" ]; then
+      # A literal ~ the person typed, expanded here.
+      # shellcheck disable=SC2088
+      case "$answer" in
+        "~") answer=$HOME ;;
+        "~/"*) answer="$HOME/${answer#"~/"}" ;;
+      esac
+      case "$answer" in /*) ;; *) answer="$here/$answer" ;; esac
+      answer=$(printf '%s' "$answer" | sed 's://*:/:g; s:/\./:/:g; s:/$::')
+      case "$answer" in
+        */hegemony-demo) install_dir=$answer ;;
+        *) install_dir="$answer/hegemony-demo" ;;
+      esac
+      if [ "$FANCY" = 1 ]; then
+        printf '   %s→%s %s%s%s\n' "$CYAN" "$R" "$B" "$install_dir" "$R"
+      else
+        log "Installing into $install_dir"
+      fi
+    fi
   fi
-  # A literal ~ the person typed, expanded here.
-  # shellcheck disable=SC2088
-  case "$install_dir" in
-    "~") install_dir=$HOME ;;
-    "~/"*) install_dir="$HOME/${install_dir#"~/"}" ;;
-  esac
-  case "$install_dir" in /*) ;; *) install_dir="$(pwd)/$install_dir" ;; esac
-  install_dir=$(printf '%s' "$install_dir" | sed 's://*:/:g; s:/\./:/:g; s:/$::')
-  [ -n "$install_dir" ] || install_dir=/
   [ ! -e "$install_dir" ] || [ -d "$install_dir" ] || err "$install_dir exists and is not a directory"
   to_log "install directory: $install_dir"
 }
@@ -759,8 +778,10 @@ main() {
   [ -n "$ref_given" ] || ! own_checkout >/dev/null || own=1
   if [ -n "$install_dir" ]; then
     case "$install_dir" in /*) ;; *) install_dir="$(pwd)/$install_dir" ;; esac
-  elif [ -n "$own" ] || [ -n "$preflight_only" ]; then
+  elif [ -n "$own" ]; then
     install_dir=$(pwd)
+  elif [ -n "$preflight_only" ]; then
+    install_dir="$(pwd)/hegemony-demo"
   else
     choose_dir
   fi

@@ -491,15 +491,26 @@ def test_piped_install_clones_the_demo_and_the_pinned_platform(sandbox: Sandbox)
     assert (target / ".hegemony-demo").read_text() == "created=1\n"
 
 
-def test_without_a_terminal_it_installs_into_the_current_directory(sandbox: Sandbox) -> None:
+def test_without_a_terminal_it_installs_into_hegemony_demo_here(sandbox: Sandbox) -> None:
     here = sandbox.root / "here"
     here.mkdir()
     result = _piped_install(sandbox, "--no-up", cwd=here)
     assert result.returncode == 0, result.stderr
-    assert (here / "demo" / "install.sh").is_file()
-    assert (here / "platform" / ".hegemony-demo-clone").is_file()
-    assert (here / ".hegemony-demo").read_text() == "created=0\n"
+    target = here / "hegemony-demo"
+    assert (target / "demo" / "install.sh").is_file()
+    assert (target / "platform" / ".hegemony-demo-clone").is_file()
+    assert (target / ".hegemony-demo").read_text() == "created=1\n"
+    assert sorted(path.name for path in here.iterdir()) == ["hegemony-demo"]
     assert "Install into" not in result.stdout, "off a terminal it asks nothing"
+
+
+def test_dir_is_used_exactly_as_given(sandbox: Sandbox) -> None:
+    here = sandbox.root / "here"
+    here.mkdir()
+    result = _piped_install(sandbox, "--no-up", "--dir", ".", cwd=here)
+    assert result.returncode == 0, result.stderr
+    assert (here / "demo" / "install.sh").is_file()
+    assert (here / ".hegemony-demo").read_text() == "created=0\n"
 
 
 def test_the_log_has_every_step_but_no_password(sandbox: Sandbox) -> None:
@@ -574,7 +585,7 @@ def test_uninstall_removes_only_what_the_installer_made(sandbox: Sandbox) -> Non
     here = sandbox.root / "here"
     here.mkdir()
     (here / "notes.txt").write_text("mine\n")
-    assert _piped_install(sandbox, "--no-up", cwd=here).returncode == 0
+    assert _piped_install(sandbox, "--no-up", "--dir", ".", cwd=here).returncode == 0
     result = _demo(sandbox, here / "demo", "uninstall", "--yes")
     assert result.returncode == 0, result.stderr
     assert sorted(path.name for path in here.iterdir()) == ["notes.txt"]

@@ -53,16 +53,18 @@ says which and why. By default its ports bind to 127.0.0.1 only.
 curl -fsSL https://hegemony.sh/install.sh | sh
 ```
 
-It checks your machine, asks where to install (Enter keeps the current
-directory; a directory you type is created if missing), shows the plan and
+It checks your machine and asks where to install: Enter installs into
+`./hegemony-demo` in the current directory; a folder you type gets a new
+`hegemony-demo` folder inside it (created if missing). It shows the plan and
 asks before it changes anything. Then it downloads the images (a few GB, the
 first time takes several minutes) with numbered steps and a progress bar for
 downloads and builds, and writes everything, including the full command
 output, to `install.log` in the install directory. It checks the result
 (one PASS or FAIL line per service, the lab network, Gitea, the login server,
 the UI and the mail sink, without running a flow), and prints where to log
-in. `--dir <dir>` skips the question and `-y` skips the confirmation; off a
-terminal it asks nothing. To see the options first: `curl -fsSL https://hegemony.sh/install.sh | sh -s -- --help`.
+in. `--dir <dir>` installs into exactly that directory and skips the
+question, `-y` skips the confirmation; off a terminal it asks nothing and
+uses `./hegemony-demo`. To see the options first: `curl -fsSL https://hegemony.sh/install.sh | sh -s -- --help`.
 To only check your machine before installing:
 
 ```sh
@@ -113,8 +115,8 @@ The [45-minute walkthrough](docs/walkthrough.md) tells all five.
 
 ## Day to day
 
-From the demo directory (`demo/` in the install directory; the platform's
-files are in `platform/` beside it):
+From the demo directory (`hegemony-demo/demo`; the platform's files are in
+`hegemony-demo/platform` beside it):
 
 | Command | What it does |
 | --- | --- |
