@@ -88,6 +88,11 @@ fi
 
 uninstall() {
   platform_dir="$(local_value HEGEMONY_PLATFORM_DIR)"
+  # No local settings: install.sh stopped before writing them, so nothing
+  # was started, and its platform clone, if any, is in the usual place.
+  configured=1
+  [[ -f "$local_env" ]] || configured=0
+  [[ -n "$platform_dir" || -z "$install_dir" ]] || platform_dir="$install_dir/platform"
   # install.sh marks each checkout it cloned with .hegemony-demo-clone; a
   # checkout without the mark is someone's own and stays, with its files.
   own_root=0 own_platform=0
@@ -118,7 +123,11 @@ uninstall() {
   ((own_root == 1)) || ui_info "This checkout stays: install.sh did not clone it ($root)."
   confirm "Delete all of this?"
   # The images go too: about 6 GiB. Ones another container still uses stay.
-  stop --volumes --remove-orphans --rmi all
+  if ((configured)); then
+    stop --volumes --remove-orphans --rmi all
+  else
+    ui_info "The demo was never started: no containers or images to delete."
+  fi
   if [[ -n "$install_dir" ]]; then
     ui_step 🧹 "Deleting the files ..."
     ((own_platform == 0)) || rm -rf -- "$platform_dir"
