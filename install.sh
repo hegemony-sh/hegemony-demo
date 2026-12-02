@@ -615,7 +615,7 @@ plan_row() { # label value [note]
 planned_platform_version() {
   if [ -n "${HEGEMONY_PLATFORM_VERSION:-}" ]; then
     echo "$HEGEMONY_PLATFORM_VERSION"
-  elif [ -z "$ref_given" ] && checkout=$(own_checkout); then
+  elif [ -n "$own" ] && checkout=$(own_checkout); then
     pinned HEGEMONY_PLATFORM_VERSION "$checkout/platform.env"
   elif [ "$DEMO_REPO" = https://github.com/hegemony-sh/hegemony-demo.git ]; then
     curl -fsSL --max-time 5 \
@@ -641,7 +641,7 @@ planned_host_address() { # install_dir
 
 show_plan() { # install_dir
   heading 📋 "The plan"
-  if [ -z "$ref_given" ] && checkout=$(own_checkout); then
+  if [ -n "$own" ] && checkout=$(own_checkout); then
     plan_row "Directory" "$checkout" "this checkout, used as it is"
   elif [ -f "$1/demo/deploy/compose/.local/demo.env" ]; then
     plan_row "Directory" "$1" "already installed: update it, keep its data and password"
@@ -804,7 +804,9 @@ main() {
   check_resources "$(pwd)"
   check_ports
   own=""
-  [ -n "$ref_given" ] || ! own_checkout >/dev/null || own=1
+  # Run from a checkout, the installer uses it, unless --ref or --dir asks
+  # for a fresh install elsewhere.
+  [ -n "$ref_given" ] || [ -n "$install_dir" ] || ! own_checkout >/dev/null || own=1
   if [ -n "$install_dir" ]; then
     case "$install_dir" in /*) ;; *) install_dir="$(pwd)/$install_dir" ;; esac
   elif [ -n "$own" ]; then
@@ -847,7 +849,7 @@ main() {
   use_git_token
   # Run from inside a checkout (sh install.sh), the installer uses that
   # checkout as it is; piped from curl, it clones the demo at its ref.
-  if [ -z "$ref_given" ] && demo_root=$(own_checkout); then
+  if [ -n "$own" ] && demo_root=$(own_checkout); then
     ok "Using the checkout at $demo_root"
     default_platform_dir="$demo_root/../hegemony"
   else

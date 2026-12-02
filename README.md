@@ -63,7 +63,8 @@ output, to `install.log` in the install directory. It checks the result
 (one PASS or FAIL line per service, the lab network, Gitea, the login server,
 the UI and the mail sink, without running a flow), and prints where to log
 in. `--dir <dir>` installs into exactly that directory and skips the
-question, `-y` skips the confirmation; off a terminal it asks nothing and
+question (also when you run `sh install.sh` from a checkout, which otherwise
+uses that checkout), `-y` skips the confirmation; off a terminal it asks nothing and
 uses `./hegemony-demo`. To see the options first: `curl -fsSL https://hegemony.sh/install.sh | sh -s -- --help`.
 To only check your machine before installing:
 

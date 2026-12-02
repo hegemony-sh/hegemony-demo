@@ -54,8 +54,12 @@ confirm() { # question
   exit 0
 }
 
-# A value install.sh wrote to the local settings.
-local_value() { sed -n "s/^$1=//p" "$local_env" 2>/dev/null | tail -n 1 | tr -d '"'; }
+# A value install.sh wrote to the local settings; empty when there are none
+# yet (an install that stopped before writing them).
+local_value() {
+  [[ -f "$local_env" ]] || return 0
+  sed -n "s/^$1=//p" "$local_env" | tail -n 1 | tr -d '"'
+}
 
 stop() { # extra `down` options
   ui_step 🛑 "Stopping the demo ..."

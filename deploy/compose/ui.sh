@@ -152,7 +152,8 @@ ui_progress_tick() {
 
 # How far a command is, read from its output so far: "done total".
 #   pull:  images pulled of the images being pulled ("<name> Pulling" and
-#          "<name> Pulled" lines of `docker compose --progress plain pull`)
+#          "<name> Pulled" lines of `docker compose --progress plain pull`;
+#          a layer's lines, "<id> Pulling fs layer", have more fields)
 #   build: build steps finished of all steps. A BuildKit plain build names
 #          each step when it starts ("#12 [api builder 3/9] RUN ...") and
 #          reports it finished ("#12 DONE 2.1s" or "#12 CACHED"); the total
@@ -161,7 +162,7 @@ ui_progress_tick() {
 ui_progress_of() { # kind file
   case "$1" in
     pull)
-      awk '$2 == "Pulling" { seen[$1] = 1 } $2 == "Pulled" { done[$1] = 1 }
+      awk 'NF == 2 && $2 == "Pulling" { seen[$1] = 1 } NF == 2 && $2 == "Pulled" { done[$1] = 1 }
         END { t = 0; d = 0; for (s in seen) t++; for (s in done) d++; print d, t }' "$2"
       ;;
     build)
@@ -185,6 +186,17 @@ ui_progress_of() { # kind file
   esac
 }
 
+ui_run_interrupted() {
+  kill "$ui_run_pid" 2>/dev/null || true
+  wait "$ui_run_pid" 2>/dev/null || true
+  ui_wait_done
+  [[ -z "${HEGEMONY_DEMO_LOG:-}" ]] || cat "$ui_run_out" >>"$HEGEMONY_DEMO_LOG"
+  rm -f "$ui_run_out"
+  ui_log "interrupted"
+  printf '\n   Interrupted.\n' >&2
+  exit 130
+}
+
 # Run a long, noisy command with its output in the log, showing one line
 # with a spinner or a progress bar meanwhile. Off a terminal the output goes
 # to the screen as well. On failure the last lines of the output are shown.
@@ -199,13 +211,18 @@ ui_run() {
     "$@" 2>&1 | tee "$out" || status=$?
   else
     "$@" >"$out" 2>&1 &
-    local pid=$! started=$SECONDS progress
-    while kill -0 "$pid" 2>/dev/null; do
+    local started=$SECONDS progress
+    ui_run_pid=$! ui_run_out="$out"
+    # A background job ignores Ctrl-C, so stop it here, keep its output in
+    # the log and leave no temporary file.
+    trap ui_run_interrupted INT TERM
+    while kill -0 "$ui_run_pid" 2>/dev/null; do
       read -r -a progress <<<"$(ui_progress_of "$kind" "$out")"
       ui_progress_tick "$label" "${progress[0]:-0}" "${progress[1]:-0}" $((SECONDS - started))
       sleep 0.2
     done
-    wait "$pid" || status=$?
+    wait "$ui_run_pid" || status=$?
+    trap - INT TERM
     ui_wait_done
   fi
   [[ -z "${HEGEMONY_DEMO_LOG:-}" ]] || cat "$out" >>"$HEGEMONY_DEMO_LOG"

@@ -16,8 +16,10 @@ import json
 import os
 import pty
 import shutil
+import signal
 import stat
 import subprocess
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -494,6 +496,26 @@ def test_piped_install_clones_the_demo_and_the_pinned_platform(sandbox: Sandbox)
     assert (target / ".hegemony-demo").read_text() == "created=1\n"
 
 
+def test_dir_from_a_checkout_installs_there_instead_of_using_the_checkout(
+    sandbox: Sandbox,
+) -> None:
+    assert _piped_install(sandbox, "--no-up", "--dir", "first").returncode == 0  # the repos
+    env = {k: v for k, v in sandbox.env.items() if k != "HEGEMONY_PLATFORM_DIR"}
+    result = subprocess.run(
+        ["sh", str(sandbox.checkout / "install.sh"), "--no-up", "--dir", "target"],
+        cwd=sandbox.root,
+        env={**env, "HEGEMONY_DEMO_REPO": f"file://{sandbox.root / 'demo.git'}"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    target = sandbox.root / "target"
+    assert (target / "demo" / ".hegemony-demo-clone").is_file()
+    assert (target / "install.log").is_file()
+    assert not (sandbox.checkout / "deploy/compose/.local/demo.env").exists()
+
+
 def test_without_a_terminal_it_installs_into_hegemony_demo_here(sandbox: Sandbox) -> None:
     here = sandbox.root / "here"
     here.mkdir()
@@ -597,6 +619,13 @@ def test_demo_deletes_nothing_off_a_terminal_without_yes(sandbox: Sandbox) -> No
     assert not (sandbox.root / "docker.log").exists()
 
 
+def test_demo_password_is_empty_before_the_settings_exist(sandbox: Sandbox) -> None:
+    # An install that stopped before writing the local settings.
+    result = _demo(sandbox, sandbox.checkout, "password")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+
+
 def test_demo_down_keeps_the_data_and_reset_deletes_it(sandbox: Sandbox) -> None:
     assert sandbox.run("--no-up").returncode == 0
     assert _demo(sandbox, sandbox.checkout, "down").returncode == 0
@@ -686,6 +715,14 @@ def test_progress_counts_pulled_images(tmp_path: Path) -> None:
     assert _progress("pull", output, tmp_path) == "2 3"
 
 
+def test_progress_does_not_count_image_layers_as_images(tmp_path: Path) -> None:
+    output = (
+        "postgres Pulling\n070eb51debd9 Pulling fs layer\n070eb51debd9 Download complete\n"
+        "070eb51debd9 Pull complete\npostgres Pulled\n"
+    )
+    assert _progress("pull", output, tmp_path) == "1 1"
+
+
 def test_progress_counts_only_finished_build_steps(tmp_path: Path) -> None:
     # A step's header comes when it starts; only DONE or CACHED finish it.
     output = (
@@ -710,6 +747,39 @@ def test_progress_counts_the_stages_of_a_multi_stage_build(tmp_path: Path) -> No
 def test_progress_is_zero_for_output_it_cannot_read(tmp_path: Path) -> None:
     assert _progress("pull", "something else\n", tmp_path) == "0 0"
     assert _progress("build", "", tmp_path) == "0 0"
+
+
+def test_ctrl_c_stops_the_command_and_keeps_its_output(tmp_path: Path) -> None:
+    log, pidfile, tmp = tmp_path / "up.log", tmp_path / "pid", tmp_path / "tmp"
+    tmp.mkdir()
+    command = f'echo $$ >"{pidfile}"; echo started; exec sleep 30'
+    controller, terminal = pty.openpty()
+    with subprocess.Popen(
+        [
+            "bash",
+            "-c",
+            f'source "{ROOT}/deploy/compose/ui.sh"; '
+            f"ui_run build \"Building\" bash -c '{command}'; echo not-reached",
+        ],
+        env={**os.environ, "HEGEMONY_DEMO_LOG": str(log), "TERM": "xterm", "TMPDIR": str(tmp)},
+        stdin=subprocess.DEVNULL,
+        stdout=terminal,
+        stderr=terminal,
+    ) as process:
+        os.close(terminal)
+        for _ in range(200):  # until the command runs
+            if pidfile.exists() and pidfile.read_text().strip():
+                break
+            time.sleep(0.05)
+        time.sleep(0.3)  # into the polling loop
+        process.send_signal(signal.SIGINT)
+        assert process.wait(timeout=10) == 130
+    os.close(controller)
+    child = int(pidfile.read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(child, 0)
+    assert "started" in log.read_text()
+    assert list(tmp.iterdir()) == [], "no temporary file is left"
 
 
 def test_a_failing_command_keeps_its_status_and_its_output_in_the_log(tmp_path: Path) -> None:
@@ -946,7 +1016,7 @@ def test_up_builds_the_platform_before_the_demo_images() -> None:
     platform_build = up.index("build api worker scheduler ui")
     assert platform_build < up.index('"$compose" --progress plain build api worker \\\n')
     line_before = up.rindex("\n", 0, up.rindex("\n", 0, platform_build))
-    assert "HEGEMONY_DEMO_OVERLAYS=none" in up[line_before:]
+    assert "HEGEMONY_DEMO_OVERLAYS=none" in up[line_before:platform_build]
 
 
 def test_compose_gives_an_older_install_a_registry_token_key(sandbox: Sandbox) -> None:
