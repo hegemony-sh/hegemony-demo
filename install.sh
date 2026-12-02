@@ -600,13 +600,13 @@ CONTAINERS=24
 FIRST_RUN_MINUTES=10
 
 plan_row() { # label value [note]
-  to_log "   $1: $2${3:+ ($3)}"
+  to_log "   ${1:+$1: }$2${3:+ ($3)}"
   if [ "$FANCY" = 1 ]; then
     printf '   %s%-12s%s %s' "$D" "$1" "$R" "$2"
     [ -z "${3:-}" ] || printf '  %s%s%s' "$D" "$3" "$R"
     printf '\n'
   else
-    echo "[hegemony-demo]   $1: $2${3:+ ($3)}"
+    echo "[hegemony-demo]   ${1:+$1: }$2${3:+ ($3)}"
   fi
 }
 
@@ -622,6 +622,21 @@ planned_platform_version() {
       "https://raw.githubusercontent.com/hegemony-sh/hegemony-demo/$DEMO_REF/platform.env" 2>/dev/null \
       | sed -n 's/^HEGEMONY_PLATFORM_VERSION=//p' | tail -n 1 | tr -d '"'
   fi
+}
+
+# The host address this run will use, as write_local_env decides it: the one
+# given now ("off" for none), else the one an earlier install kept.
+planned_host_address() { # install_dir
+  case "${HEGEMONY_DEMO_HOST_ADDRESS:-}" in
+    off) return 0 ;;
+    ?*) echo "$HEGEMONY_DEMO_HOST_ADDRESS"; return 0 ;;
+  esac
+  if [ -n "$own" ]; then
+    kept="$(own_checkout)/deploy/compose/.local/demo.env"
+  else
+    kept="$1/demo/deploy/compose/.local/demo.env"
+  fi
+  [ ! -f "$kept" ] || pinned HEGEMONY_DEMO_HOST_ADDRESS "$kept"
 }
 
 show_plan() { # install_dir
@@ -648,7 +663,13 @@ show_plan() { # install_dir
   else
     plan_row "Downloads" "about $IMAGES_GIB GiB of container images" "once; later runs reuse them"
     plan_row "Runs" "$CONTAINERS containers: the platform and a lab of routers and servers"
-    plan_row "Ports" "$(echo "$PORTS" | sed 's/ /, /g')" "on 127.0.0.1 only"
+    host_address=$(planned_host_address "$1")
+    if [ -n "$host_address" ]; then
+      plan_row "Ports" "$(echo "$PORTS" | sed 's/ /, /g')" "on 127.0.0.1, except:"
+      plan_row "" "8080 (web UI) on every interface" "devices use http://$host_address:8080; trusted network only"
+    else
+      plan_row "Ports" "$(echo "$PORTS" | sed 's/ /, /g')" "on 127.0.0.1 only"
+    fi
     plan_row "Takes" "about $FIRST_RUN_MINUTES minutes the first time"
   fi
   plan_row "Writes" "only in that directory and in Docker" "nothing system-wide, no sudo"
@@ -823,7 +844,12 @@ main() {
     default_platform_dir="$demo_root/../hegemony"
   else
     demo_root="$install_dir/demo"
+    # Mark a checkout this installer cloned, so ./demo uninstall deletes it;
+    # one that was already there (someone's own clone) stays unmarked.
+    demo_was_there=""
+    [ ! -d "$demo_root/.git" ] || demo_was_there=1
     clone_or_update "$DEMO_REPO" "$DEMO_REF" "$demo_root"
+    [ -n "$demo_was_there" ] || : >"$demo_root/.hegemony-demo-clone"
     default_platform_dir="$install_dir/platform"
   fi
 

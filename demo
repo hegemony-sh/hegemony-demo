@@ -84,39 +84,41 @@ fi
 
 uninstall() {
   platform_dir="$(local_value HEGEMONY_PLATFORM_DIR)"
+  # install.sh marks each checkout it cloned with .hegemony-demo-clone; a
+  # checkout without the mark is someone's own and stays, with its files.
+  own_root=0 own_platform=0
+  [[ -z "$install_dir" || ! -f "$root/.hegemony-demo-clone" ]] || own_root=1
+  [[ -z "$install_dir" || -z "$platform_dir" || ! -f "$platform_dir/.hegemony-demo-clone" ]] || own_platform=1
   ui_step 🧹 "Removing the demo deletes:"
   item "its containers and their data: every run, approval and setting"
   item "its container images (about 6 GiB; ones other containers use stay)"
-  if [[ -n "$install_dir" ]]; then
-    item "$root"
-    [[ ! -f "$platform_dir/.hegemony-demo-clone" ]] || item "$platform_dir"
-    item "$install_dir/install.log"
-  else
-    ui_info "This checkout stays: install.sh did not create it."
-  fi
+  ((own_root == 0)) || item "$root"
+  ((own_platform == 0)) || item "$platform_dir"
+  [[ -z "$install_dir" ]] || item "$install_dir/install.log"
+  ((own_root == 1)) || ui_info "This checkout stays: install.sh did not clone it ($root)."
   confirm "Delete all of this?"
   # The images go too: about 6 GiB. Ones another container still uses stay.
   stop --volumes --remove-orphans --rmi all
-  if [[ -z "$install_dir" ]]; then
+  if [[ -n "$install_dir" ]]; then
+    ui_step 🧹 "Deleting the files ..."
+    ((own_platform == 0)) || rm -rf -- "$platform_dir"
+    rm -f -- "$install_dir/install.log"
+    # The directory itself only when install.sh created it and it is empty now.
+    created="$(sed -n 's/^created=//p' "$install_dir/.hegemony-demo")"
+    rm -f -- "$install_dir/.hegemony-demo"
+    if ((own_root == 1)); then
+      cd /
+      rm -rf -- "$root"
+    fi
+    ui_ok "Files deleted"
+    if [[ "$created" == 1 ]] && rmdir -- "$install_dir" 2>/dev/null; then
+      ui_ok "Removed $install_dir (install.sh created it, and it is empty now)"
+    fi
+  else
     ui_ok "Containers, data and images deleted"
-    ui_info "This checkout was not created by install.sh; delete it yourself if you like: rm -rf $root"
-    return 0
   fi
-  ui_step 🧹 "Deleting the files ..."
-  # Only what the installer made: its platform clone (marked
-  # .hegemony-demo-clone), this checkout, the log and the marker.
-  if [[ -n "$platform_dir" && -f "$platform_dir/.hegemony-demo-clone" ]]; then
-    rm -rf -- "$platform_dir"
-  fi
-  rm -f -- "$install_dir/install.log"
-  # The directory itself only when install.sh created it and it is empty now.
-  created="$(sed -n 's/^created=//p' "$install_dir/.hegemony-demo")"
-  rm -f -- "$install_dir/.hegemony-demo"
-  cd /
-  rm -rf -- "$root"
-  ui_ok "Files deleted"
-  if [[ "$created" == 1 ]] && rmdir -- "$install_dir" 2>/dev/null; then
-    ui_ok "Removed $install_dir (install.sh created it, and it is empty now)"
+  if ((own_root == 0)); then
+    ui_info "Delete the checkout yourself if you no longer need it: rm -rf $root"
   fi
   printf '\n%s%sThe demo is removed from this machine.%s\n' "$(ui_emoji ✅)" "$ui_b$ui_green" "$ui_r"
 }

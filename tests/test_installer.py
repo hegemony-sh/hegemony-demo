@@ -457,14 +457,17 @@ def _piped_install(
     sandbox: Sandbox, *args: str, cwd: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
     """`curl ... | sh -s -- args`, cloning the demo and the platform from local repositories."""
-    demo_url = _bare_repo(sandbox.checkout, sandbox.root / "demo.git")
-    platform_url = _bare_repo(sandbox.platform, sandbox.root / "platform.git", "v1.0.0-rc.1")
-    pin = sandbox.checkout / "platform.env"
-    pin.write_text(
-        pin.read_text().replace("https://github.com/hegemony-sh/hegemony.git", platform_url)
-    )
-    _git(sandbox.checkout, "commit", "-qam", "point the pin at the local platform")
-    _git(sandbox.checkout, "push", "-q", str(sandbox.root / "demo.git"), "main")
+    demo_repo = sandbox.root / "demo.git"
+    if not demo_repo.exists():  # set up once; a second install reuses them
+        _bare_repo(sandbox.checkout, demo_repo)
+        platform_url = _bare_repo(sandbox.platform, sandbox.root / "platform.git", "v1.0.0-rc.1")
+        pin = sandbox.checkout / "platform.env"
+        pin.write_text(
+            pin.read_text().replace("https://github.com/hegemony-sh/hegemony.git", platform_url)
+        )
+        _git(sandbox.checkout, "commit", "-qam", "point the pin at the local platform")
+        _git(sandbox.checkout, "push", "-q", str(demo_repo), "main")
+    demo_url = f"file://{demo_repo}"
     env = dict(sandbox.env)
     del env["HEGEMONY_PLATFORM_DIR"]
     script = (sandbox.checkout / "install.sh").read_text()
@@ -526,6 +529,19 @@ def test_the_log_has_every_step_but_no_password(sandbox: Sandbox) -> None:
     assert secrets
     for secret in secrets:
         assert secret not in log
+
+
+def test_the_plan_says_when_the_ui_listens_beyond_this_machine(sandbox: Sandbox) -> None:
+    result = sandbox.run("--preflight")
+    assert "on 127.0.0.1 only" in result.stdout
+    result = sandbox.run("--preflight", "--host-address", "192.168.1.50")
+    assert "8080 (web UI) on every interface" in result.stdout
+    assert "http://192.168.1.50:8080" in result.stdout
+    # A kept address counts too, until it is turned off.
+    assert sandbox.run("--no-up", "--host-address", "192.168.1.50").returncode == 0
+    assert "8080 (web UI) on every interface" in sandbox.run("--preflight").stdout
+    result = sandbox.run("--preflight", "--host-address", "off")
+    assert "on 127.0.0.1 only" in result.stdout
 
 
 def test_the_steps_are_numbered(sandbox: Sandbox) -> None:
@@ -593,6 +609,21 @@ def test_uninstall_removes_only_what_the_installer_made(sandbox: Sandbox) -> Non
     assert calls.count("down --volumes --remove-orphans --rmi all") == 2, calls
 
 
+def test_uninstall_keeps_a_demo_checkout_it_did_not_clone(sandbox: Sandbox) -> None:
+    assert _piped_install(sandbox, "--no-up", "--dir", "target").returncode == 0
+    target = sandbox.root / "target"
+    # Make the checkout look like someone's own clone that an install reused.
+    (target / "demo" / ".hegemony-demo-clone").unlink()
+    (target / "demo" / "my-notes.txt").write_text("mine\n")
+    assert _piped_install(sandbox, "--no-up", "--dir", "target").returncode == 0
+    assert not (target / "demo" / ".hegemony-demo-clone").exists(), "a reused clone stays unmarked"
+    result = _demo(sandbox, target / "demo", "uninstall", "-y")
+    assert result.returncode == 0, result.stderr
+    assert (target / "demo" / "my-notes.txt").read_text() == "mine\n"
+    assert not (target / "platform").exists()
+    assert "did not clone it" in result.stdout
+
+
 def test_uninstall_removes_a_directory_it_created(sandbox: Sandbox) -> None:
     assert _piped_install(sandbox, "--no-up", "--dir", "target").returncode == 0
     target = sandbox.root / "target"
@@ -605,7 +636,7 @@ def test_uninstall_keeps_a_checkout_it_did_not_create(sandbox: Sandbox) -> None:
     result = _demo(sandbox, sandbox.checkout, "uninstall", "-y")
     assert result.returncode == 0, result.stderr
     assert (sandbox.checkout / "install.sh").is_file()
-    assert "did not create it" in result.stdout
+    assert "did not clone it" in result.stdout
     assert "--rmi all" in (sandbox.root / "docker.log").read_text()
 
 
