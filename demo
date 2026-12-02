@@ -173,7 +173,7 @@ uninstall() {
     if ((configured)); then
       ui_ok "Containers, data and images deleted"
     else
-      ui_ok "Nothing of the demo was in Docker"
+      ui_ok "No containers or data of the demo in Docker; its images, if any, stay"
     fi
   fi
   if ((own_root == 0)); then

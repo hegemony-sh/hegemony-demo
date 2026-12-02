@@ -695,7 +695,7 @@ def test_uninstall_of_an_unconfigured_checkout_claims_no_images_deleted(
     result = _demo(sandbox, sandbox.checkout, "uninstall", "--yes")
     assert result.returncode == 0, result.stderr
     assert "images deleted" not in result.stdout + result.stderr
-    assert "Nothing of the demo was in Docker" in result.stdout
+    assert "No containers or data of the demo in Docker; its images, if any, stay" in result.stdout
     assert (sandbox.checkout / "install.sh").is_file()
 
 
