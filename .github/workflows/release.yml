@@ -24,8 +24,8 @@
 # releases: a release published there without assets locks its tag for good,
 # even after it is deleted, and this workflow can no longer release that tag.
 # So the release is made here as a draft, gets its assets, is checked, and
-# only then published; for "Run workflow", publishing creates the tag on the
-# verified commit.
+# only then published. "Run workflow" creates the tag on the verified commit
+# just before the draft.
 
 name: Release
 
@@ -148,8 +148,21 @@ jobs:
           grep -qx "INSTALLER_VERSION=$TAG" release/install.sh
           sh release/install.sh --version | grep -qx "$TAG"
           (cd release && sha256sum install.sh > SHA256SUMS)
-      # A draft has no tag yet and can still change, so nothing is locked
-      # until the checked release is published below.
+      # Creating the tag is atomic: it fails when the tag exists, so a tag
+      # pushed while this run verified its commit is never released with this
+      # commit's assets. A tag left by a run that fails later locks nothing:
+      # the next run moves on to the next number, or delete the tag.
+      - name: Create the tag on the verified commit (Run workflow)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" \
+            --silent 2>tag.err; then
+            cat tag.err >&2
+            echo "::error::Could not create the tag $TAG on $SHA: it exists already. $LOCKED"
+            exit 1
+          fi
+      # A draft can still change, so nothing is locked until the checked
+      # release is published below.
       - name: Create the release as a draft with its assets
         run: |
           existing=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
@@ -158,13 +171,8 @@ jobs:
             echo "::error::A release named $TAG already exists: $existing. If it is a draft an earlier run left, delete it on the Releases page and run again."
             exit 1
           fi
-          args=(--repo "$GITHUB_REPOSITORY" --title "$TAG" --draft)
+          args=(--repo "$GITHUB_REPOSITORY" --title "$TAG" --draft --verify-tag)
           case "$TAG" in *-rc.*) args+=(--prerelease) ;; esac
-          if [ "$EVENT" = push ]; then
-            args+=(--verify-tag)
-          else
-            args+=(--target "$SHA")
-          fi
           if ! gh release create "$TAG" release/install.sh release/SHA256SUMS "${args[@]}" \
             --notes "Hegemony demo $TAG. Install: curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/install.sh | sh" \
             2>create.err; then
@@ -189,6 +197,17 @@ jobs:
           fi
       - name: Publish the release
         run: |
+          # The tag must still name the verified commit (an annotated tag
+          # names a tag object, which names the commit).
+          read -r type object < <(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" \
+            --jq '.object | "\(.type) \(.sha)"')
+          if [ "$type" = tag ]; then
+            object=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object" --jq .object.sha)
+          fi
+          if [ "$object" != "$SHA" ]; then
+            echo "::error::The tag $TAG now names $object, not the verified commit $SHA; the release stays a draft."
+            exit 1
+          fi
           if ! gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false 2>publish.err; then
             cat publish.err >&2
             if grep -qiE 'immutable|already exists|HTTP 422' publish.err; then

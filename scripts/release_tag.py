@@ -8,7 +8,8 @@
 
 With no TAG: v<platform> for the platform release platform.env pins, or, once
 that is taken, the next v<platform>+demo.<n>. With TAG: that tag, once
-release_check.py accepts it and it is not taken. Prints the tag.
+release_check.py accepts it, it is not taken and it is not below a taken
+demo number (such a name may be locked, see below). Prints the tag.
 
 A tag is taken when this repository has a tag or a release of that name. The
 repository has immutable releases, so a published release locks its tag for
@@ -111,11 +112,17 @@ def resolve(wanted: str, platform: str, taken: set[str]) -> tuple[str, list[str]
         tag = choose(platform, taken)
         return tag, release_check.problems(tag)
     found = release_check.problems(wanted)
+    next_tag = choose(platform, taken)
+    hint = f"leave the tag empty to release as {next_tag}"
     if wanted in taken:
-        found.append(
-            f"{wanted} is taken: a tag or release of that name exists; "
-            f"leave the tag empty to release as {choose(platform, taken)}"
-        )
+        found.append(f"{wanted} is taken: a tag or release of that name exists; {hint}")
+    elif not found and wanted != next_tag:
+        # Below the highest number seen, a free-looking name may still be
+        # locked by a deleted immutable release: the same rule as choose().
+        number = demo_number(wanted, platform)
+        highest = demo_number(next_tag, platform)
+        if number is not None and highest is not None and number < highest:
+            found.append(f"{wanted} is at or below a demo release that exists; {hint}")
     return wanted, found
 
 

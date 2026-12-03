@@ -138,6 +138,25 @@ def test_main_refuses_a_tag_that_may_not_be_released(
     assert reason in captured.err
 
 
+@pytest.mark.parametrize("tag", ["v1.0.1", "v1.0.1+demo.1", "v1.0.1+demo.2"])
+def test_main_refuses_a_free_name_below_a_taken_demo_number(
+    pin: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tag: str
+) -> None:
+    # v1.0.1 and demo.1 may be locked by deleted immutable releases GitHub no longer shows.
+    _serve(monkeypatch, tags=["v1.0.1+demo.3"], releases=[])
+    assert release_tag.main(["release_tag.py", tag]) == 1
+    assert "release as v1.0.1+demo.4" in capsys.readouterr().err
+
+
+def test_main_takes_the_next_number_or_above(
+    pin: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _serve(monkeypatch, tags=["v1.0.1+demo.3"], releases=[])
+    assert release_tag.main(["release_tag.py", "v1.0.1+demo.4"]) == 0
+    assert release_tag.main(["release_tag.py", "v1.0.1+demo.9"]) == 0
+    assert capsys.readouterr().out == "v1.0.1+demo.4\nv1.0.1+demo.9\n"
+
+
 def test_main_refuses_while_the_pin_is_a_placeholder(
     pin: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -191,5 +210,9 @@ def test_the_release_is_published_only_after_its_assets_are_checked() -> None:
     check = next(i for i, run in enumerate(runs) if "SHA256SUMS" in run and "assets" in run)
     publish = next(i for i, run in enumerate(runs) if "--draft=false" in run)
     e2e = next(i for i, run in enumerate(runs) if "gh workflow run e2e.yml" in run)
-    assert "--draft" in runs[create]
-    assert create < check < publish < e2e
+    reserve = next(i for i, run in enumerate(runs) if "git/refs" in run)
+    assert steps[reserve]["if"] == "github.event_name == 'workflow_dispatch'"
+    assert "--draft" in runs[create] and "--verify-tag" in runs[create]
+    assert "--target" not in runs[create]
+    assert '"$object" != "$SHA"' in runs[publish]
+    assert reserve < create < check < publish < e2e

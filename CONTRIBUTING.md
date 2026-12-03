@@ -192,9 +192,10 @@ platform 1.0.0, `v1.0.0+demo.2` for a later demo-only fix.
    one instead. Pushing a `v*` tag still works too. The release workflow checks
    the tag (`scripts/release_check.py`) and the pinned inventory tag
    (`demo-gen --check-inventory`), stamps `install.sh` with it, creates the
-   release as a draft with `install.sh` and `SHA256SUMS`, checks both are
-   attached, publishes it (for **Run workflow** this creates the tag on the
-   verified commit), and starts the E2E workflow on the published release:
+   tag on the verified commit (for **Run workflow**), creates the release as
+   a draft with `install.sh` and `SHA256SUMS`, checks both are attached and
+   that the tag still names the verified commit, publishes it, and starts the
+   E2E workflow on the published release:
    its own pins, and the published installer run with no login.
    hegemony.sh/install.sh serves the newest release's `install.sh`.
 
