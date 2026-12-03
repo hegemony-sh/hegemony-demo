@@ -438,7 +438,7 @@ def login_table(model: Model) -> str:
         f"{model.operator} demo logins (http://localhost:8080)",
         "",
         "Every user has the same password, generated on your machine by install.sh.",
-        "Read it with: task password   (or: cat deploy/compose/.local/demo.env)",
+        "Read it with: ./demo password   (or: cat deploy/compose/.local/demo.env)",
         "",
     ]
     for persona in model.personas:

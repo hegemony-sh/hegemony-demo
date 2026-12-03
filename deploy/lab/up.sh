@@ -19,9 +19,19 @@ die() { ui_die "$*"; }
 
 "$lab_dir/fetch-inventory.sh"
 
+# gitea-seed runs once and exits. `up --wait` counts any exited container as a
+# failure, even with exit code 0, and on a restart the seed is done before the
+# wait starts. So wait for the long-running services only, then run the seed
+# and read its exit code with `wait`.
+services=()
+while IFS= read -r service; do
+  [[ "$service" == gitea-seed ]] || services+=("$service")
+done < <("$lab" config --services)
+
 ui_step 🧪 "Starting the lab (routers, servers, Gitea, Mailpit, lab console) ..."
 attempt=1
-until "$lab" up -d --build --quiet-pull --wait --wait-timeout "${HEGEMONY_LAB_WAIT_SECONDS:-300}"; do
+until ui_run build "Building and starting the lab" \
+  "$lab" --progress plain up -d --build --quiet-pull --wait --wait-timeout "${HEGEMONY_LAB_WAIT_SECONDS:-300}" "${services[@]}"; do
   if (( attempt >= 3 )); then
     die "the lab did not start 3 times. See: deploy/lab/lab.sh ps   and docs/troubleshooting.md"
   fi
@@ -30,8 +40,10 @@ until "$lab" up -d --build --quiet-pull --wait --wait-timeout "${HEGEMONY_LAB_WA
   attempt=$((attempt + 1))
 done
 
-seed="$("$lab" ps -a --format '{{.Service}} {{.ExitCode}}' gitea-seed | awk '{ print $2 }')"
-[[ "$seed" == 0 ]] || die "seeding Gitea failed. See: deploy/lab/lab.sh logs gitea-seed"
+if ! ui_run spin "Seeding Gitea" "$lab" up -d --quiet-pull gitea-seed \
+  || ! ui_run spin "Seeding Gitea" "$lab" wait gitea-seed; then
+  die "seeding Gitea failed. See: deploy/lab/lab.sh logs gitea-seed"
+fi
 ui_ok "Lab started and Gitea seeded"
 
 "$lab_dir/check.sh"

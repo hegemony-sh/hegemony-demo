@@ -25,6 +25,7 @@ source "$compose_dir/ui.sh"
 
 failures=0
 result() { # PASS|WARN|FAIL check detail
+  ui_log "$1 $2${3:+ ($3)}"
   if ((ui_fancy)); then
     local mark
     case "$1" in
@@ -38,7 +39,16 @@ result() { # PASS|WARN|FAIL check detail
   fi
   [[ "$1" != FAIL ]] || failures=$((failures + 1))
 }
-answers() { curl -fsS --max-time 10 -o /dev/null "$1" 2>/dev/null; }
+# A page answers: tried a few times, 2 s apart, since a service that has just
+# started (or a slow name lookup on the host) can miss the first try.
+answers() {
+  local try
+  for ((try = 1; try <= ${HEGEMONY_CHECK_ATTEMPTS:-3}; try++)); do
+    curl -fsS --max-time 10 -o /dev/null "$1" 2>/dev/null && return 0
+    ((try == ${HEGEMONY_CHECK_ATTEMPTS:-3})) || sleep 2
+  done
+  return 1
+}
 
 # Long-running services must run, and be healthy where they have a check; the
 # one-shot setup services (migrate, seeds, init) must have exited 0.
@@ -72,7 +82,7 @@ else
 fi
 
 if HEGEMONY_LAB_CONVERGE_SECONDS="${HEGEMONY_LAB_CONVERGE_SECONDS:-60}" \
-  "$lab_dir/check.sh" >/dev/null 2>&1; then
+  HEGEMONY_UI_STEPS="" "$lab_dir/check.sh" >/dev/null 2>&1; then
   result PASS "lab network converged" "OSPF, eBGP, services LAN"
 else
   result FAIL "lab network converged" "see: deploy/lab/check.sh"

@@ -66,7 +66,7 @@ them restarting. `task up` is safe to run again.
 
 ## I cannot log in
 
-- The password is `task password`. It is the same for every user.
+- The password is `./demo password`. It is the same for every user.
 - The Keycloak admin console (<http://localhost:8081/admin/>) has its own
   login: user `admin`, password `task admin-password`. It is not one of the
   demo users.
@@ -79,7 +79,7 @@ them restarting. `task up` is safe to run again.
   protection). Wait, then try again.
 - Keycloak reads the users and their password once, when it first starts. If
   you set `HEGEMONY_DEMO_PASSWORD` after that, it has no effect until
-  `task reset` and `task up`.
+  `./demo reset` and `./demo up`.
 
 ## A story does not work
 
@@ -89,11 +89,11 @@ them restarting. `task up` is safe to run again.
   `deploy/lab/lab.sh exec dlp1-edge-01 vtysh -c 'show ip route'`. The lab uses
   `172.28.103.0/24` (management), `10.255.1.0/24` (links) and `10.90.0.0/24`
   (servers); if one of them is in use on your machine (a VPN, for example),
-  change `lab` in `spec/basic.yaml` (then `uv run demo-gen`), and `task reset`
-  and `task up`. The map is at <http://localhost:3000/netops/lab>
+  change `lab` in `spec/basic.yaml` (then `uv run demo-gen`), and `./demo reset`
+  and `./demo up`. The map is at <http://localhost:3000/netops/lab>
   ([source](_generated/topology.md)).
 - **A change is gone.** The routers start from their generated configuration
-  every time they start: `task down` and `task up`, or `task lab:reset`, undo
+  every time they start: `./demo down` and `./demo up`, or `task lab:reset`, undo
   story 1 and story 2. That is on purpose.
 - **No mail.** Everything goes to Mailpit, <http://localhost:8025>, never to a
   real address. Check `task lab:logs -- mailpit`.
@@ -114,9 +114,15 @@ them restarting. `task up` is safe to run again.
 ## Starting over and removing the demo
 
 ```sh
-task reset    # delete all demo data; task up starts fresh
+./demo reset       # delete all demo data; ./demo up starts fresh
+./demo uninstall   # delete the containers, data, images and installed files
 ```
 
-To remove the demo completely: `task reset`, then delete the install directory.
-The images stay in Docker until you remove them (`docker image prune -a`
-removes all unused images, not only the demo's).
+`./demo uninstall` lists what it deletes and asks first. It removes only the
+files `install.sh` created (`demo/`, `platform/`, `install.log`), and the
+install directory too when the installer created it and it is empty then. On
+a checkout you cloned yourself it deletes the containers, data and images and
+leaves the files. Images that another container still uses stay.
+
+The installer's full output is in `install.log` in the install directory;
+a later `./demo up` writes `deploy/compose/.local/up.log`.

@@ -38,7 +38,7 @@ addresses and credentials are made up for the demo.
 | Docker | Docker Engine or Docker Desktop with the Compose plugin 2.24 or newer |
 | Memory | 8 GiB for Docker (6 GiB at least) |
 | Disk | 25 GiB free for Docker images and data (15 GiB at least) |
-| Tools | `git`, `curl`, `bash`. [`task`](https://taskfile.dev) is optional and makes the lifecycle commands shorter. |
+| Tools | `git`, `curl`, `bash`. [`task`](https://taskfile.dev) is optional; `./demo` covers the day-to-day commands without it. |
 | Ports | 8080, 8081, 8025, 9000, 3000 and 8182 free on 127.0.0.1 |
 
 The installer checks all of this first and says what is missing.
@@ -53,11 +53,21 @@ says which and why. By default its ports bind to 127.0.0.1 only.
 curl -fsSL https://hegemony.sh/install.sh | sh
 ```
 
-It installs into `./hegemony-demo` (change it with `--dir`), downloads the
-images (a few GB, the first time takes several minutes), checks the result
+It checks your machine and asks where to install: Enter installs into
+`./hegemony-demo` in the current directory; a folder you type gets a new
+`hegemony-demo` folder inside it (created if missing). It shows the plan and
+asks before it changes anything. Then it downloads the images (a few GB, the
+first time takes several minutes) with numbered steps and a progress bar for
+downloads and builds, and writes everything, including the full command
+output, to `install.log` in the install directory (run from a checkout:
+`deploy/compose/.local/install.log`). It checks the result
 (one PASS or FAIL line per service, the lab network, Gitea, the login server,
 the UI and the mail sink, without running a flow), and prints where to log
-in. To see the options first: `curl -fsSL https://hegemony.sh/install.sh | sh -s -- --help`.
+in. `--dir <dir>` installs into exactly that directory and skips the
+question (also when you run `sh install.sh` from a checkout, which otherwise
+uses that checkout). `-y` skips both questions: it installs into
+`./hegemony-demo` unless `--dir` names another folder. Off a terminal it asks
+nothing and uses `./hegemony-demo`. To see the options first: `curl -fsSL https://hegemony.sh/install.sh | sh -s -- --help`.
 To only check your machine before installing:
 
 ```sh
@@ -71,8 +81,8 @@ When it is done:
 | Hegemony | <http://localhost:8080> |
 | Mail sent by the demo | <http://localhost:8025> |
 | Lab console: the lab map, click a device for a logged-in terminal | <http://localhost:8182> |
-| Password | printed by the installer; later `task password` in the demo directory |
-| Keycloak admin console | <http://localhost:8081/admin/>, user `admin`; password printed by the installer, later `task admin-password` |
+| Password | printed by the installer; later `./demo password` in the demo directory |
+| Keycloak admin console | <http://localhost:8081/admin/>, user `admin`; password printed by the installer, later `./demo admin-password` |
 
 Every user has the same password, generated on your machine. The users are
 listed in [the cast](docs/_generated/cast.md): `noc` runs changes, `approver`
@@ -108,23 +118,26 @@ The [45-minute walkthrough](docs/walkthrough.md) tells all five.
 
 ## Day to day
 
-From the demo directory (`./hegemony-demo/demo`; the platform's files are in
-`./hegemony-demo/platform`):
+From the demo directory (`hegemony-demo/demo`; the platform's files are in
+`hegemony-demo/platform` beside it):
 
-| With `task` | Without |
+| Command | What it does |
 | --- | --- |
-| `task up` | `deploy/compose/up.sh` |
-| `task down` | `deploy/compose/compose.sh down`, then `deploy/lab/lab.sh down` |
-| `task reset` (deletes all demo data) | `deploy/compose/compose.sh down --volumes --remove-orphans`, then `deploy/lab/lab.sh down --volumes --remove-orphans` |
-| `task logs -- api` | `deploy/compose/compose.sh logs -f api` |
-| `task restart-worker` | `deploy/compose/compose.sh restart worker` |
-| `task password` | `grep HEGEMONY_DEMO_PASSWORD deploy/compose/.local/demo.env` |
-| `task admin-password` | `grep KEYCLOAK_ADMIN_PASSWORD deploy/compose/.local/demo.env` |
-| `task check` (checks only, runs no flow) | `deploy/compose/verify.sh` |
-| `task up:local` (platform built from your checkout, see [CONTRIBUTING](CONTRIBUTING.md#run-the-demo-on-an-unreleased-platform-change)) | `HEGEMONY_PLATFORM_BUILD=local deploy/compose/up.sh` |
+| `./demo up` | Start the demo, or start it again (safe to repeat) |
+| `./demo down` | Stop it; keeps all data |
+| `./demo reset` | Stop it and delete all demo data (asks first; `-y` does not); the next `./demo up` starts fresh |
+| `./demo uninstall` | Delete the demo's containers, data and images, then the files the installer created (asks first) |
+| `./demo status` | Show the demo's containers |
+| `./demo logs api` | Follow logs (all, or the services named) |
+| `./demo check` | Check the running demo; runs no flow |
+| `./demo password` | Print the demo users' password |
+| `./demo admin-password` | Print the Keycloak admin console's password |
+| `./demo up --local` | Start with the platform built from your checkout, see [CONTRIBUTING](CONTRIBUTING.md#run-the-demo-on-an-unreleased-platform-change) |
 
-To remove the demo: `task reset`, then delete the directory. Something not
-working? See [troubleshooting](docs/troubleshooting.md).
+With [`task`](https://taskfile.dev), `task up`, `task down`, `task reset`,
+`task uninstall` and the rest do the same; `task --list` shows them all.
+`./demo up` logs to `deploy/compose/.local/up.log`. Something not working? See
+[troubleshooting](docs/troubleshooting.md).
 
 ### Devices outside this machine
 
