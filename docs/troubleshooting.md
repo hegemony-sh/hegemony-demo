@@ -17,6 +17,7 @@ the checks with `sh install.sh --preflight`.
 
 | Message | What to do |
 | --- | --- |
+| `docker here is Docker Desktop's Windows client` (WSL) | Docker Desktop's WSL integration is off for this WSL distribution, so `docker` is Docker Desktop's Windows client (`command -v docker` prints a path under `/mnt/c/`). Docker Desktop: Settings > Resources > WSL integration, turn on the distribution, then Apply & restart. Run `wsl --shutdown` in Windows PowerShell and reopen the distribution. `command -v docker` should then print a Linux path such as `/usr/bin/docker`. |
 | `cannot talk to the Docker daemon` | Start Docker. On Linux, add your user to the `docker` group and log in again, or run the installer with `sudo`. |
 | `Docker Compose 2.24 or newer is required` | Update Docker Desktop, or install the current `docker-compose-plugin` package. The old `docker-compose` (with a hyphen) is not enough. |
 | `Docker has N GiB of memory` | Docker Desktop: Settings > Resources > Memory, 8 GB. On Linux, the machine itself needs it. |
@@ -26,6 +27,20 @@ the checks with `sh install.sh --preflight`.
 
 `HEGEMONY_SKIP_RESOURCE_CHECKS=1` skips the memory and disk checks, at your
 own risk.
+
+## The platform build cannot start under WSL
+
+On Windows, `./demo up` (or an installer older than this check) can stop with
+`the release platform build cannot start`, after lines such as:
+
+| Message | What to do |
+| --- | --- |
+| `required variable HEGEMONY_IMAGE_TAG is missing a value: HEGEMONY_IMAGE_TAG is required` (for api, migrate, scheduler, ui and worker) | Docker Desktop's WSL integration is off for this WSL distribution, so `docker` is Docker Desktop's Windows client (`command -v docker` prints a path under `/mnt/c/`). Docker Desktop: Settings > Resources > WSL integration, turn on the distribution, then Apply & restart. Run `wsl --shutdown` in Windows PowerShell and reopen the distribution. `command -v docker` should then print a Linux path such as `/usr/bin/docker`. |
+| `compose file "\\\\wsl.localhost\\..." is invalid` or `open \\wsl.localhost\...: The system cannot find the path specified` | The same cause and fix. |
+
+The Windows client runs, but it gets only the environment variables that
+`WSLENV` lists, and it sees Linux paths as `\\wsl.localhost\...` paths, so
+Compose misses the demo's settings.
 
 ## A check fails at the end of the install
 

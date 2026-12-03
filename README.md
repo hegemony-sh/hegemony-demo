@@ -34,7 +34,7 @@ addresses and credentials are made up for the demo.
 
 | | |
 | --- | --- |
-| System | Linux on x86-64, or macOS on an Intel Mac with Docker Desktop. On Windows, use WSL 2. The images are built for x86-64 only. |
+| System | Linux on x86-64, or macOS on an Intel Mac with Docker Desktop. On Windows, use WSL 2, with Docker Desktop's WSL integration turned on for your distribution (Settings > Resources > WSL integration). The images are built for x86-64 only. |
 | Docker | Docker Engine or Docker Desktop with the Compose plugin 2.24 or newer |
 | Memory | 8 GiB for Docker (6 GiB at least) |
 | Disk | 25 GiB free for Docker images and data (15 GiB at least) |

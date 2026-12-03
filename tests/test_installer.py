@@ -54,6 +54,7 @@ case "$1" in
     [ "${FAKE_DOCKER_DOWN:-0}" = 1 ] && exit 1
     [ -z "${FAKE_CONTAINERS:-}" ] || echo "$FAKE_CONTAINERS"; exit 0 ;;
   volume) [ -z "${FAKE_VOLUMES:-}" ] || echo "$FAKE_VOLUMES"; exit 0 ;;
+  version) echo "${FAKE_CLIENT_OS:-linux}"; exit 0 ;;
 esac
 exit 0
 """
@@ -252,6 +253,62 @@ def test_preflight_needs_a_running_daemon(sandbox: Sandbox) -> None:
     result = sandbox.run("--preflight", FAKE_DOCKER_DOWN="1")
     assert result.returncode == 1
     assert "cannot talk to the Docker daemon" in result.stderr
+
+
+def _windows_docker(sandbox: Sandbox) -> tuple[Path, Path]:
+    """Docker Desktop's Windows client, as WSL finds it without the integration.
+
+    Returns the drive mount root and the directory of the `docker` shim.
+    """
+    drive = sandbox.root / "mnt"
+    shim_dir = drive / "c" / "Program Files" / "Docker" / "Docker" / "resources" / "bin"
+    shim_dir.mkdir(parents=True)
+    (sandbox.bin / "docker").rename(shim_dir / "docker")
+    return drive, shim_dir
+
+
+def test_preflight_in_wsl_refuses_the_windows_docker_client(sandbox: Sandbox) -> None:
+    drive, shim_dir = _windows_docker(sandbox)
+    result = sandbox.run(
+        "--preflight",
+        PATH=f"{sandbox.bin}:{shim_dir}",
+        HEGEMONY_WSL="1",
+        HEGEMONY_WSL_MOUNT_ROOT=str(drive),
+        WSL_DISTRO_NAME="Debian",
+    )
+    assert result.returncode == 1
+    assert "Docker Desktop's Windows client" in result.stderr
+    assert str(shim_dir / "docker") in result.stderr
+    assert "Settings > Resources > WSL integration: turn on Debian" in result.stderr
+    assert "wsl --shutdown" in result.stderr
+    assert "/usr/bin/docker" in result.stderr
+    assert "Docker is running" not in result.stdout, "it stops before the other Docker checks"
+
+
+def test_preflight_in_wsl_refuses_a_docker_that_reports_a_windows_client(
+    sandbox: Sandbox,
+) -> None:
+    result = sandbox.run("--preflight", HEGEMONY_WSL="1", FAKE_CLIENT_OS="windows")
+    assert result.returncode == 1
+    assert "Docker Desktop's Windows client" in result.stderr
+
+
+def test_preflight_in_wsl_accepts_a_linux_docker(sandbox: Sandbox) -> None:
+    result = sandbox.run("--preflight", HEGEMONY_WSL="1", WSL_DISTRO_NAME="Debian")
+    assert result.returncode == 0, result.stderr
+    assert "Preflight checks passed" in result.stdout
+
+
+def test_preflight_outside_wsl_does_not_check_the_docker_client(sandbox: Sandbox) -> None:
+    drive, shim_dir = _windows_docker(sandbox)
+    result = sandbox.run(
+        "--preflight",
+        PATH=f"{sandbox.bin}:{shim_dir}",
+        HEGEMONY_WSL="0",
+        HEGEMONY_WSL_MOUNT_ROOT=str(drive),
+        FAKE_CLIENT_OS="windows",
+    )
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize("version", ["1.29.2", "2.20.3", "v2.23.0"])
