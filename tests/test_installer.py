@@ -272,9 +272,8 @@ def test_preflight_in_wsl_refuses_the_windows_docker_client(sandbox: Sandbox) ->
     result = sandbox.run(
         "--preflight",
         PATH=f"{sandbox.bin}:{shim_dir}",
-        HEGEMONY_WSL="1",
         HEGEMONY_WSL_MOUNT_ROOT=str(drive),
-        WSL_DISTRO_NAME="Debian",
+        WSL_DISTRO_NAME="Debian",  # the automatic detection, without HEGEMONY_WSL
     )
     assert result.returncode == 1
     assert "Docker Desktop's Windows client" in result.stderr
