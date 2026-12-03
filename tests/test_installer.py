@@ -1221,3 +1221,49 @@ def test_the_host_address_reaches_the_api_and_the_ui_port(sandbox: Sandbox, addr
     assert services["api"]["environment"]["HEGEMONY_API_EXTERNAL_URL"] == expected
     [port] = [p for p in services["ui"]["ports"] if str(p.get("published")) == "8080"]
     assert port["host_ip"] == (ALL_INTERFACES if address else "127.0.0.1")
+
+
+# Like Docker Compose: `up --wait` fails on any container that has exited,
+# even with code 0, so it must never wait on the one-shot gitea-seed.
+FAKE_LAB_DOCKER = """#!/bin/sh
+echo "docker $*" >> "$FAKE_LOG"
+case "$*" in
+  *" config --services") printf 'gitea\\ngitea-seed\\nrouter\\n' ;;
+  *" up "*--wait*router) ;;
+  *" up "*--wait*) echo "container hegemony-lab-gitea-seed-1 exited (0)"; exit 1 ;;
+  *" up -d --quiet-pull gitea-seed") ;;
+  *" wait gitea-seed") echo "${FAKE_SEED_EXIT:-0}"; exit "${FAKE_SEED_EXIT:-0}" ;;
+  *) echo "unexpected: $*"; exit 2 ;;
+esac
+"""
+
+
+def _lab_up(sandbox: Sandbox, **env: str) -> subprocess.CompletedProcess[str]:
+    lab = sandbox.checkout / "deploy" / "lab"
+    shutil.copy2(ROOT / "deploy/lab/up.sh", lab / "up.sh")
+    for stub in ("fetch-inventory.sh", "check.sh"):
+        (lab / stub).write_text("#!/bin/sh\nexit 0\n")
+        (lab / stub).chmod(0o755)
+    (sandbox.bin / "docker").write_text(FAKE_LAB_DOCKER)
+    return subprocess.run(
+        ["bash", str(lab / "up.sh")],
+        cwd=sandbox.checkout,
+        env={**sandbox.env, "FAKE_LOG": str(sandbox.root / "docker.log"), **env},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def test_lab_up_does_not_wait_on_the_seed_and_reads_its_exit_code(sandbox: Sandbox) -> None:
+    result = _lab_up(sandbox)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Starting failed" not in result.stdout + result.stderr
+    calls = (sandbox.root / "docker.log").read_text().splitlines()
+    assert any(c.endswith("wait gitea-seed") for c in calls)
+
+
+def test_lab_up_fails_when_the_seed_fails(sandbox: Sandbox) -> None:
+    result = _lab_up(sandbox, FAKE_SEED_EXIT="1")
+    assert result.returncode != 0
+    assert "seeding Gitea failed" in result.stdout + result.stderr
