@@ -649,6 +649,7 @@ def test_uninstall_removes_only_what_the_installer_made(sandbox: Sandbox) -> Non
     result = _demo(sandbox, here / "demo", "uninstall", "--yes")
     assert result.returncode == 0, result.stderr
     assert sorted(path.name for path in here.iterdir()) == ["notes.txt"]
+    assert f"leave it with: cd {here}" in result.stdout
     calls = (sandbox.root / "docker.log").read_text()
     assert calls.count("down --volumes --remove-orphans --rmi all") == 2, calls
 

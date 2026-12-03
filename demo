@@ -10,6 +10,7 @@
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+caller_dir="$PWD"
 compose="$root/deploy/compose/compose.sh"
 lab="$root/deploy/lab/lab.sh"
 local_env="$root/deploy/compose/.local/demo.env"
@@ -180,6 +181,12 @@ uninstall() {
     ui_info "Delete the checkout yourself if you no longer need it: rm -rf $root"
   fi
   printf '\n%s%sThe demo is removed from this machine.%s\n' "$(ui_emoji ✅)" "$ui_b$ui_green" "$ui_r"
+  # The shell that ran this may sit in a folder that is gone now: say where to go.
+  local gone="$caller_dir"
+  while [[ ! -d "$gone" ]]; do gone="$(dirname -- "$gone")"; done
+  if [[ "$gone" != "$caller_dir" ]]; then
+    ui_info "Your shell is still in the deleted folder; leave it with: cd $gone"
+  fi
 }
 
 assume_yes=0

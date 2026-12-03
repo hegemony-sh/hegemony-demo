@@ -39,7 +39,16 @@ result() { # PASS|WARN|FAIL check detail
   fi
   [[ "$1" != FAIL ]] || failures=$((failures + 1))
 }
-answers() { curl -fsS --max-time 10 -o /dev/null "$1" 2>/dev/null; }
+# A page answers: tried a few times, 2 s apart, since a service that has just
+# started (or a slow name lookup on the host) can miss the first try.
+answers() {
+  local try
+  for ((try = 1; try <= ${HEGEMONY_CHECK_ATTEMPTS:-3}; try++)); do
+    curl -fsS --max-time 10 -o /dev/null "$1" 2>/dev/null && return 0
+    ((try == ${HEGEMONY_CHECK_ATTEMPTS:-3})) || sleep 2
+  done
+  return 1
+}
 
 # Long-running services must run, and be healthy where they have a check; the
 # one-shot setup services (migrate, seeds, init) must have exited 0.

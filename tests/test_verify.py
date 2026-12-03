@@ -37,6 +37,7 @@ def test_verify_reports_each_failed_check_and_exits_1(tmp_path: Path) -> None:
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "HEGEMONY_LAB_CONVERGE_SECONDS": "1",
+        "HEGEMONY_CHECK_ATTEMPTS": "1",
         "HEGEMONY_PLATFORM_DIR": str(tmp_path / "no-platform"),
     }
     result = subprocess.run(
@@ -89,6 +90,7 @@ esac""",
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "HEGEMONY_LAB_CONVERGE_SECONDS": "1",
+        "HEGEMONY_CHECK_ATTEMPTS": "1",
         "HEGEMONY_PLATFORM_DIR": str(tmp_path / "platform"),
     }
     result = subprocess.run(
@@ -108,6 +110,35 @@ esac""",
     assert "api" not in services, result.stdout
 
 
+def test_a_page_that_misses_the_first_try_still_passes(tmp_path: Path) -> None:
+    # Right after a start, a page can miss one try; the check tries again.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _stub(bin_dir, "docker", "exit 0")
+    tries = tmp_path / "tries"
+    _stub(
+        bin_dir,
+        "curl",
+        f'case "$*" in *localhost:8080/*) echo x >>"{tries}"; '
+        f'[ "$(wc -l <"{tries}")" -ge 2 ] ;; esac',
+    )
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "HEGEMONY_LAB_CONVERGE_SECONDS": "1",
+        "HEGEMONY_PLATFORM_DIR": str(tmp_path / "no-platform"),
+    }
+    result = subprocess.run(
+        ["bash", str(ROOT / "deploy/compose/verify.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert "[hegemony-demo] PASS web UI" in result.stdout, result.stdout + result.stderr
+    assert tries.read_text().count("x") == 2
+
+
 def test_verify_on_a_terminal_prints_checks_without_a_detail(tmp_path: Path) -> None:
     # On a terminal the checks are drawn with symbols; a check that passes
     # with no detail ("login server") must not trip `set -u`.
@@ -121,6 +152,7 @@ def test_verify_on_a_terminal_prints_checks_without_a_detail(tmp_path: Path) -> 
         "TERM": "xterm-256color",
         "LANG": "C.UTF-8",
         "HEGEMONY_LAB_CONVERGE_SECONDS": "1",
+        "HEGEMONY_CHECK_ATTEMPTS": "1",
         "HEGEMONY_PLATFORM_DIR": str(tmp_path / "no-platform"),
     }
     env.pop("NO_COLOR", None)

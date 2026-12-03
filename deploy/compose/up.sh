@@ -191,7 +191,7 @@ until "$compose" exec -T api curl -sf http://localhost:8000/ready >/dev/null 2>&
   if (( SECONDS > deadline )); then
     ui_wait_done
     die "the API is not ready after ${HEGEMONY_DEMO_WAIT_SECONDS:-600}s.
-       See: task logs -- api   (or: deploy/compose/compose.sh logs api)
+       See: ./demo logs api
        and docs/troubleshooting.md"
   fi
   # Check every 5 s; on a terminal, turn the spinner every second meanwhile.
@@ -205,7 +205,7 @@ ui_ok "API ready after $(ui_duration $((SECONDS - waited)))"
 
 ui_step 🩺 "Checking the demo (no flow runs, so the walkthrough starts clean) ..."
 "$compose_dir/verify.sh" || die "the demo is up, but the checks above failed.
-       Run 'task check' again after a fix, and see docs/troubleshooting.md"
+       Run ./demo check again after a fix, and see docs/troubleshooting.md"
 
 ui_ok "All checks passed; up in $(ui_duration $((SECONDS - started)))"
 
