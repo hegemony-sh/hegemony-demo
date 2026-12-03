@@ -376,16 +376,18 @@ def _build_each_image_once(services: dict[str, Any]) -> None:
     Compose builds every service that has a `build:` section, even when
     several share one image tag: each build makes a new image and the last
     one takes the tag, so the others stay behind untagged. The other
-    services use the built image and never pull or build it.
+    services use the built image, never pull or build it, and depend on the
+    service that builds it, so starting one of them alone still builds it.
     """
-    built: set[str] = set()
-    for service in services.values():
+    builders: dict[str, str] = {}
+    for name, service in services.items():
         if "build" not in service:
             continue
-        if service["image"] in built:
+        builder = builders.setdefault(service["image"], name)
+        if builder != name:
             del service["build"]
             service["pull_policy"] = "never"
-        built.add(service["image"])
+            service.setdefault("depends_on", {})[builder] = {"condition": "service_started"}
 
 
 def compose(model: Model) -> dict[str, Any]:
