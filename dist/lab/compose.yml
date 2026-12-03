@@ -37,9 +37,7 @@ services:
       start_period: 20s
   dlp1-edge-01:
     image: hegemony-lab-router:local
-    pull_policy: build
-    build:
-      context: ../../deploy/lab/router
+    pull_policy: never
     hostname: dlp1-edge-01
     restart: unless-stopped
     cap_add:
@@ -71,11 +69,12 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+    depends_on:
+      hermes-isp:
+        condition: service_started
   dlp1-edge-02:
     image: hegemony-lab-router:local
-    pull_policy: build
-    build:
-      context: ../../deploy/lab/router
+    pull_policy: never
     hostname: dlp1-edge-02
     restart: unless-stopped
     cap_add:
@@ -107,11 +106,12 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+    depends_on:
+      hermes-isp:
+        condition: service_started
   dlp1-core-01:
     image: hegemony-lab-router:local
-    pull_policy: build
-    build:
-      context: ../../deploy/lab/router
+    pull_policy: never
     hostname: dlp1-core-01
     restart: unless-stopped
     cap_add:
@@ -143,11 +143,12 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+    depends_on:
+      hermes-isp:
+        condition: service_started
   ath1-edge-01:
     image: hegemony-lab-router:local
-    pull_policy: build
-    build:
-      context: ../../deploy/lab/router
+    pull_policy: never
     hostname: ath1-edge-01
     restart: unless-stopped
     cap_add:
@@ -175,11 +176,12 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+    depends_on:
+      hermes-isp:
+        condition: service_started
   spa1-edge-01:
     image: hegemony-lab-router:local
-    pull_policy: build
-    build:
-      context: ../../deploy/lab/router
+    pull_policy: never
     hostname: spa1-edge-01
     restart: unless-stopped
     cap_add:
@@ -207,6 +209,9 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+    depends_on:
+      hermes-isp:
+        condition: service_started
   dlp1-srv-01:
     image: hegemony-lab-server:local
     pull_policy: build
@@ -239,9 +244,7 @@ services:
       start_period: 10s
   dlp1-srv-02:
     image: hegemony-lab-server:local
-    pull_policy: build
-    build:
-      context: ../../deploy/lab/server
+    pull_policy: never
     hostname: dlp1-srv-02
     restart: unless-stopped
     cap_add:
@@ -267,6 +270,9 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
+    depends_on:
+      dlp1-srv-01:
+        condition: service_started
   gitea:
     image: docker.gitea.com/gitea:1.24.7
     restart: unless-stopped

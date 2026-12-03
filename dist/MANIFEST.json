@@ -8,7 +8,7 @@
     "dist/demo.env": "38c6fd2347ec7efafbf06ed318e8ae199215be65ef6308392a377edeec8fa949",
     "dist/keycloak/realm.json": "e5836d36b9bf9009962395b863252099c86147b70668e15e32a779056d65aa76",
     "dist/lab/checks.txt": "70728c2f59e3bb0e9b3776280f1f7e7691109c579c1259985b6eaa7bb837f990",
-    "dist/lab/compose.yml": "25fdd4ac6d1c5f3fbe6522c4cda764130ae0a0ef8c386e255742beb2d5fb1764",
+    "dist/lab/compose.yml": "1a8bf901b483198fe511a69c16130aa44d3bccc60081af94ada74ba2a8c3c13d",
     "dist/lab/console/devices.tsv": "2d5f895e7ef037c34b52ebf615d50286f35fb984804c2d49a9b102a9e256ee64",
     "dist/lab/console/known_hosts": "74b3ff95cbb48ed4c6b9afd5d2988de48f80edf63ab62a87aa827318309efec7",
     "dist/lab/console/lab.json": "e8f658bdc54240daa928a927e21aac2f8bce9a7ed3fe6bccb6ebe03c34382c34",

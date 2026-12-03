@@ -242,6 +242,23 @@ def test_lab_addresses_sit_below_the_dynamic_range() -> None:
         assert str(address) != ipam["gateway"]
 
 
+def test_the_lab_builds_each_image_once() -> None:
+    # Compose builds every service with a `build:` section; two builds of one
+    # tag leave an untagged image behind on every install, and none leaves
+    # the image missing on a clean Docker.
+    compose = yaml.safe_load((DIST / "lab/compose.yml").read_text())
+    services = compose["services"]
+    builders = {s["image"]: n for n, s in services.items() if "build" in s}
+    local = Counter(s["image"] for s in services.values() if s["image"].endswith(":local"))
+    builds = Counter(s["image"] for s in services.values() if "build" in s)
+    assert builds == Counter(dict.fromkeys(local, 1)), builds
+    for name, service in services.items():
+        builder = builders.get(service["image"])
+        if builder and builder != name:
+            assert service["pull_policy"] == "never"
+            assert builder in service["depends_on"], name
+
+
 def test_the_lab_does_not_overlap_the_platform_network() -> None:
     env = dict(
         line.split("=", 1)
