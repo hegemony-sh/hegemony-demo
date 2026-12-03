@@ -370,6 +370,24 @@ def _server_service(lab: Lab, node: LabNode) -> dict[str, Any]:
     }
 
 
+def _build_each_image_once(services: dict[str, Any]) -> None:
+    """Keep the build of each local image on its first service only.
+
+    Compose builds every service that has a `build:` section, even when
+    several share one image tag: each build makes a new image and the last
+    one takes the tag, so the others stay behind untagged. The other
+    services use the built image and never pull or build it.
+    """
+    built: set[str] = set()
+    for service in services.values():
+        if "build" not in service:
+            continue
+        if service["image"] in built:
+            del service["build"]
+            service["pull_policy"] = "never"
+        built.add(service["image"])
+
+
 def compose(model: Model) -> dict[str, Any]:
     """The lab's Compose project: `docker compose -f dist/lab/compose.yml up -d`."""
     lab = model.lab
@@ -486,6 +504,7 @@ def compose(model: Model) -> dict[str, Any]:
     }
     for link in lab.links:
         networks[link.network] = {"ipam": {"config": [{"subnet": link.subnet}]}}
+    _build_each_image_once(services)
     return {
         "name": LAB_PROJECT,
         "services": services,
