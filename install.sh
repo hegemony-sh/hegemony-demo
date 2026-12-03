@@ -322,11 +322,55 @@ need() { # command, what for
   command -v "$1" >/dev/null 2>&1 || err "$1 is required ($2)"
 }
 
+# Inside WSL. HEGEMONY_WSL=1 or 0 overrides the detection (the tests use it).
+in_wsl() {
+  case "${HEGEMONY_WSL:-}" in
+    1) return 0 ;;
+    0) return 1 ;;
+  esac
+  [ -n "${WSL_DISTRO_NAME:-}" ] && return 0
+  [ -e /proc/sys/fs/binfmt_misc/WSLInterop ] && return 0
+  grep -qi microsoft /proc/version 2>/dev/null
+}
+
+# Inside WSL without Docker Desktop's WSL integration, `docker` is found
+# through Windows interop: Docker Desktop's Windows client (a shim under
+# /mnt/c/... that runs docker.exe). It runs, but a Windows process gets only
+# the variables WSLENV lists and sees Linux paths as \\wsl.localhost\...,
+# so Compose later misses the settings compose.sh exports. Refuse it here.
+# HEGEMONY_WSL_MOUNT_ROOT is where Windows drives are mounted (default /mnt).
+check_wsl_docker() {
+  in_wsl || return 0
+  docker_path=$(command -v docker)
+  resolved=$(readlink -f "$docker_path" 2>/dev/null) || resolved=$docker_path
+  windows=""
+  for path in "$docker_path" "$resolved"; do
+    case "$path" in
+      "${HEGEMONY_WSL_MOUNT_ROOT:-/mnt}"/[A-Za-z]/* | *.exe | *.EXE) windows=1 ;;
+    esac
+  done
+  # The client's own answer covers a drive mounted elsewhere; it does not
+  # need the daemon, though `docker version` exits non-zero without one.
+  client_os=$(docker version --format '{{.Client.Os}}' 2>/dev/null || true)
+  [ "$client_os" != windows ] || windows=1
+  [ -n "$windows" ] || return 0
+  distribution=${WSL_DISTRO_NAME:-this distribution}
+  err "docker here is Docker Desktop's Windows client ($docker_path), not a Linux one,
+       because Docker Desktop's WSL integration is off for $distribution. Compose would
+       not get the demo's settings. To fix it:
+       1. Docker Desktop > Settings > Resources > WSL integration: turn on $distribution,
+          then Apply & restart.
+       2. In Windows PowerShell, run: wsl --shutdown
+       3. Reopen $distribution and check that 'command -v docker' prints a Linux path
+          such as /usr/bin/docker, then run the installer again."
+}
+
 check_tools() {
   need git "to clone the demo and the platform"
   need curl "to download plugin wheels"
   need bash "the demo's helper scripts are bash"
   need docker "https://docs.docker.com/engine/install/"
+  check_wsl_docker
   ok "git, curl and bash found"
   docker info >/dev/null 2>&1 \
     || err "cannot talk to the Docker daemon: is it running, and may your user use it?
