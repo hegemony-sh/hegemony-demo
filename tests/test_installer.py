@@ -48,6 +48,7 @@ case "$1" in
   compose)
     [ "$2" = version ] && { echo "${FAKE_COMPOSE:-2.29.1}"; exit 0; }
     echo "tag=${HEGEMONY_IMAGE_TAG:-} docker $*" >> "${FAKE_LOG:-/dev/null}"
+    echo "${BUILDX_BAKE_ENTITLEMENTS_FS:-unset}" > "${FAKE_BAKE_FS:-/dev/null}"
     exit 0 ;;
   ps)
     [ "${FAKE_DOCKER_DOWN:-0}" = 1 ] && exit 1
@@ -882,6 +883,28 @@ def test_compose_layers_platform_then_demo_files(sandbox: Sandbox) -> None:
     env_files = [call[i + 1] for i, arg in enumerate(call) if arg == "--env-file"]
     assert [Path(f).name for f in env_files] == [".env.demo", "demo.env", "demo.env"]
     assert call[-1] == "ps"
+
+
+def test_compose_builds_from_anywhere(sandbox: Sandbox, tmp_path: Path) -> None:
+    """Bake reads only under the working directory unless told otherwise.
+
+    install.sh --dir puts the checkout anywhere, and the build's Dockerfile and
+    contexts are in it, so compose.sh lifts Bake's file check wherever the
+    shell stands.
+    """
+    assert sandbox.run("--no-up").returncode == 0
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    result = subprocess.run(
+        ["bash", str(sandbox.checkout / "deploy/compose/compose.sh"), "build"],
+        env={**sandbox.env, "FAKE_BAKE_FS": str(sandbox.root / "bake-fs")},
+        cwd=elsewhere,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (sandbox.root / "bake-fs").read_text().strip() == "0"
 
 
 def _local_build_platform(sandbox: Sandbox) -> None:
