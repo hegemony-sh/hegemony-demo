@@ -594,10 +594,11 @@ write_local_env() { # demo_root platform_dir platform_version
 # ---------------------------------------------------------------- the plan
 
 # What a run is about to do, shown before anything is downloaded or written.
-# The download and size figures are the release's, measured by hand.
-IMAGES_GIB=6
-CONTAINERS=24
-FIRST_RUN_MINUTES=10
+# Measured with release 1.0.0: disk from `docker images`, containers from
+# the stack (lab and platform), time with the lab images already built.
+IMAGES_GB=6
+CONTAINERS=31
+FIRST_RUN_MINUTES=5
 
 plan_row() { # label value [note]
   to_log "   ${1:+$1: }$2${3:+ ($3)}"
@@ -669,8 +670,8 @@ show_plan() { # install_dir
   if [ -n "$no_up" ]; then
     plan_row "Then" "stop: the stack is not started (--no-up)"
   else
-    plan_row "Downloads" "about $IMAGES_GIB GiB of container images" "once; later runs reuse them"
-    plan_row "Runs" "$CONTAINERS containers: the platform and a lab of routers and servers"
+    plan_row "Images" "about $IMAGES_GB GB of disk for container images" "downloaded once; later runs reuse them"
+    plan_row "Runs" "$CONTAINERS containers: the platform and a lab of routers and servers" "a few only run setup, then exit"
     host_address=$(planned_host_address "$1")
     if [ -n "$host_address" ]; then
       plan_row "Ports" "$(echo "$PORTS" | sed 's/ /, /g')" "on 127.0.0.1, except:"
@@ -678,7 +679,7 @@ show_plan() { # install_dir
     else
       plan_row "Ports" "$(echo "$PORTS" | sed 's/ /, /g')" "on 127.0.0.1 only"
     fi
-    plan_row "Takes" "about $FIRST_RUN_MINUTES minutes the first time"
+    plan_row "Takes" "about $FIRST_RUN_MINUTES minutes the first time" "longer on a slow connection"
   fi
   plan_row "Writes" "only in the folders above and in Docker" "nothing system-wide, no sudo"
   if [ -n "$own" ]; then

@@ -127,7 +127,7 @@ uninstall() {
   ui_step 🧹 "Removing the demo deletes:"
   item "its containers and their data: every run, approval and setting"
   if ((configured)); then
-    item "its container images (about 6 GiB; ones other containers use stay)"
+    item "its container images (about 6 GB; ones other containers use stay)"
   else
     ui_warn "Without its settings, ./demo cannot find the demo's images; any that were
        downloaded stay. List them with: docker images | grep hegemony"
@@ -148,7 +148,7 @@ uninstall() {
   [[ -z "$install_dir" ]] || item "$install_dir/install.log"
   ((own_root == 1)) || ui_info "This checkout stays: install.sh did not clone it ($root)."
   confirm "Delete all of this?"
-  # The images go too: about 6 GiB. Ones another container still uses stay.
+  # The images go too: about 6 GB. Ones another container still uses stay.
   if ((configured)); then
     stop --volumes --remove-orphans --rmi all
   else
