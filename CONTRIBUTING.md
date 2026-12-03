@@ -185,12 +185,25 @@ platform 1.0.0, `v1.0.0+demo.2` for a later demo-only fix.
 2. Run the E2E workflow on that commit with `pinned`. Its manual runs default
    to, and its weekly runs always use, the newest published releases,
    whatever `platform.env` pins.
-3. Push the tag. The release workflow checks it
-   (`scripts/release_check.py`) and the pinned inventory tag
-   (`demo-gen --check-inventory`), stamps `install.sh` with it, publishes
-   `install.sh` and `SHA256SUMS`, and starts the E2E workflow on the
-   published release: its own pins, and the published installer run with no
-   login. hegemony.sh/install.sh serves the newest release's `install.sh`.
+3. Release: on the Actions tab, open **Release** and press **Run workflow**
+   on `main`. It picks the tag itself (`scripts/release_tag.py`): `v<platform>`
+   for the platform `platform.env` pins, or the next free
+   `v<platform>+demo.<n>` once that is taken; fill in the `tag` input to name
+   one instead. Pushing a `v*` tag still works too. The release workflow checks
+   the tag (`scripts/release_check.py`) and the pinned inventory tag
+   (`demo-gen --check-inventory`), stamps `install.sh` with it, creates the
+   release as a draft with `install.sh` and `SHA256SUMS`, checks both are
+   attached, publishes it (for **Run workflow** this creates the tag on the
+   verified commit), and starts the E2E workflow on the published release:
+   its own pins, and the published installer run with no login.
+   hegemony.sh/install.sh serves the newest release's `install.sh`.
+
+Never create a release in the GitHub web UI. The repository has immutable
+releases: a release published there without its assets locks its tag for good,
+even after the release is deleted, and the workflow can then no longer release
+that tag (GitHub answers "HTTP 422 tag_name was used by an immutable release").
+If that happens, release again with **Run workflow**: it moves on to the next
+`v<platform>+demo.<n>`.
 
 ## Licensing and DCO
 

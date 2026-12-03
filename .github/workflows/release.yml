@@ -3,10 +3,13 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# Publish a demo release when a tag is pushed.
+# Publish a demo release: press "Run workflow" on main, or push a tag.
 #
 # Tags follow the platform release the demo runs: v1.0.0 runs platform 1.0.0,
-# v1.0.0+demo.2 is a later demo-only fix for it. Before tagging:
+# v1.0.0+demo.2 is a later demo-only fix for it. "Run workflow" picks the tag
+# itself (scripts/release_tag.py): v<platform> for the platform.env pin, or the
+# next free v<platform>+demo.<n>; its `tag` input names one instead. Before
+# releasing:
 #   1. platform.env names the newest published platform release and the
 #      plugin wheels it was built with (`python3 scripts/latest_release.py
 #      write`; the verify job refuses anything older);
@@ -16,18 +19,35 @@
 # The release carries install.sh, stamped with the tag so it installs exactly
 # this release, and SHA256SUMS. hegemony.sh/install.sh serves the newest
 # release's install.sh.
+#
+# Never create the release in the GitHub web UI. The repository has immutable
+# releases: a release published there without assets locks its tag for good,
+# even after it is deleted, and this workflow can no longer release that tag.
+# So the release is made here as a draft, gets its assets, is checked, and
+# only then published; for "Run workflow", publishing creates the tag on the
+# verified commit.
 
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: >-
+          Tag to release, e.g. v1.0.1+demo.2. Leave empty for v<platform> of the
+          platform.env pin, or the next free v<platform>+demo.<n>.
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
+# One release at a time, whichever way it starts, so two runs never pick the
+# same tag.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 env:
@@ -35,12 +55,49 @@ env:
   UV_VERSION: "0.9.28"
 
 jobs:
+  tag:
+    name: Choose the tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      sha: ${{ github.sha }}
+    steps:
+      - name: Run workflow releases main only
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/main ]; then
+            echo "::error::Run the release workflow on main, not $REF."
+            exit 1
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: The tag
+        id: tag
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PUSHED: ${{ github.ref_name }}
+          WANTED: ${{ inputs.tag }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            tag=$PUSHED
+          else
+            tag=$(python3 scripts/release_tag.py ${WANTED:+"$WANTED"})
+          fi
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          echo "Releasing \`$tag\` from \`$GITHUB_SHA\`." >>"$GITHUB_STEP_SUMMARY"
+
   verify:
     name: Verify the tag
+    needs: tag
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ needs.tag.outputs.sha }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
@@ -49,7 +106,7 @@ jobs:
       - run: uv sync --frozen --python 3.12
       - name: The tag matches the platform pin and the spec
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.tag.outputs.tag }}
         run: uv run python scripts/release_check.py "$TAG"
       - name: The pins are the newest published releases
         env:
@@ -64,39 +121,83 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: verify
+    needs: [tag, verify]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the release and upload its assets
       actions: write # start the E2E workflow on the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.tag.outputs.tag }}
+      SHA: ${{ needs.tag.outputs.sha }}
+      EVENT: ${{ github.event_name }}
+      LOCKED: >-
+        With immutable releases, a tag once used by a published release stays
+        locked, even after that release is deleted. Run the workflow again with
+        the tag input empty (it picks the next v<platform>+demo.<n>) or with a
+        later v<platform>+demo.<n>.
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ needs.tag.outputs.sha }}
           persist-credentials: false
       - name: Stamp the installer with the tag
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
           mkdir -p release
           sed "s/^INSTALLER_VERSION=main\$/INSTALLER_VERSION=$TAG/" install.sh > release/install.sh
           grep -qx "INSTALLER_VERSION=$TAG" release/install.sh
           sh release/install.sh --version | grep -qx "$TAG"
           (cd release && sha256sum install.sh > SHA256SUMS)
-      - name: Create the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+      # A draft has no tag yet and can still change, so nothing is locked
+      # until the checked release is published below.
+      - name: Create the release as a draft with its assets
         run: |
-          prerelease=""
-          case "$TAG" in *-rc.*) prerelease="--prerelease" ;; esac
-          gh release create "$TAG" release/install.sh release/SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --title "$TAG" --verify-tag $prerelease \
-            --notes "Hegemony demo $TAG. Install: curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/install.sh | sh"
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+            --jq '.[] | select(.tag_name == env.TAG) | .html_url')
+          if [ -n "$existing" ]; then
+            echo "::error::A release named $TAG already exists: $existing. If it is a draft an earlier run left, delete it on the Releases page and run again."
+            exit 1
+          fi
+          args=(--repo "$GITHUB_REPOSITORY" --title "$TAG" --draft)
+          case "$TAG" in *-rc.*) args+=(--prerelease) ;; esac
+          if [ "$EVENT" = push ]; then
+            args+=(--verify-tag)
+          else
+            args+=(--target "$SHA")
+          fi
+          if ! gh release create "$TAG" release/install.sh release/SHA256SUMS "${args[@]}" \
+            --notes "Hegemony demo $TAG. Install: curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/install.sh | sh" \
+            2>create.err; then
+            cat create.err >&2
+            if grep -qiE 'immutable|already exists|HTTP 422' create.err; then
+              echo "::error::GitHub refused the release: $TAG is taken. $LOCKED"
+            fi
+            exit 1
+          fi
+      - name: Check the draft's assets
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+            --jq '.[] | select(.tag_name == env.TAG and .draft) | .assets[]
+              | select(.state == "uploaded") | "\(.name) \(.size)"' \
+            | sort >attached.txt
+          for name in SHA256SUMS install.sh; do
+            echo "$name $(stat -c %s "release/$name")"
+          done | sort >expected.txt
+          if ! diff -u expected.txt attached.txt; then
+            echo "::error::The draft release $TAG lacks install.sh or SHA256SUMS; it stays a draft."
+            exit 1
+          fi
+      - name: Publish the release
+        run: |
+          if ! gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false 2>publish.err; then
+            cat publish.err >&2
+            if grep -qiE 'immutable|already exists|HTTP 422' publish.err; then
+              echo "::error::GitHub refused to publish $TAG: the tag is taken. Delete the draft on the Releases page. $LOCKED"
+            fi
+            exit 1
+          fi
       # A release created with this workflow's token starts no workflow on its
       # `release` event, so start the E2E check of the published release here:
       # its own pins, and the released installer with no login.
       - name: Check the published release (E2E)
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: gh workflow run e2e.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f release_tag="$TAG"
