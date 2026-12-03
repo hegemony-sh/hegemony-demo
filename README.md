@@ -180,6 +180,10 @@ of the four plugin repositories installed, not only the ones the stories use. De
 same platform. These names illustrate the release convention; available
 releases are listed on the [Releases page](https://github.com/hegemony-sh/hegemony-demo/releases).
 
+Maintainers release with the Release workflow's "Run workflow" button or by
+pushing a tag, never in the GitHub web UI; see
+[CONTRIBUTING](CONTRIBUTING.md#releasing).
+
 The generator supplies the demo's organizations, users, flows and initial
 inventory. The separately versioned
 [demo inventory](https://github.com/hegemony-sh/hegemony-demo-inventory)
