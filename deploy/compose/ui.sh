@@ -187,9 +187,11 @@ ui_progress_of() { # kind file
 }
 
 ui_run_interrupted() {
-  kill "$ui_run_pid" 2>/dev/null || true
-  wait "$ui_run_pid" 2>/dev/null || true
-  ui_wait_done
+  if [[ -n "$ui_run_pid" ]]; then
+    kill "$ui_run_pid" 2>/dev/null || true
+    wait "$ui_run_pid" 2>/dev/null || true
+    ui_wait_done
+  fi
   [[ -z "${HEGEMONY_DEMO_LOG:-}" ]] || cat "$ui_run_out" >>"$HEGEMONY_DEMO_LOG"
   rm -f "$ui_run_out"
   ui_log "interrupted"
@@ -207,24 +209,25 @@ ui_run() {
   local out status=0
   out="$(mktemp)"
   ui_log "\$ $*"
+  # A Ctrl-C keeps the output in the log and leaves no temporary file; on a
+  # terminal it also stops the command, which runs in the background there.
+  ui_run_pid="" ui_run_out="$out"
+  trap ui_run_interrupted INT TERM
   if ! ((ui_fancy)); then
     "$@" 2>&1 | tee "$out" || status=$?
   else
     "$@" >"$out" 2>&1 &
     local started=$SECONDS progress
-    ui_run_pid=$! ui_run_out="$out"
-    # A background job ignores Ctrl-C, so stop it here, keep its output in
-    # the log and leave no temporary file.
-    trap ui_run_interrupted INT TERM
+    ui_run_pid=$!
     while kill -0 "$ui_run_pid" 2>/dev/null; do
       read -r -a progress <<<"$(ui_progress_of "$kind" "$out")"
       ui_progress_tick "$label" "${progress[0]:-0}" "${progress[1]:-0}" $((SECONDS - started))
       sleep 0.2
     done
     wait "$ui_run_pid" || status=$?
-    trap - INT TERM
     ui_wait_done
   fi
+  trap - INT TERM
   [[ -z "${HEGEMONY_DEMO_LOG:-}" ]] || cat "$out" >>"$HEGEMONY_DEMO_LOG"
   if ((status != 0)) && ((ui_fancy)); then
     printf '   %sLast lines of the output:%s\n' "$ui_d" "$ui_r" >&2

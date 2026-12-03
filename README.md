@@ -59,13 +59,15 @@ It checks your machine and asks where to install: Enter installs into
 asks before it changes anything. Then it downloads the images (a few GB, the
 first time takes several minutes) with numbered steps and a progress bar for
 downloads and builds, and writes everything, including the full command
-output, to `install.log` in the install directory. It checks the result
+output, to `install.log` in the install directory (run from a checkout:
+`deploy/compose/.local/install.log`). It checks the result
 (one PASS or FAIL line per service, the lab network, Gitea, the login server,
 the UI and the mail sink, without running a flow), and prints where to log
 in. `--dir <dir>` installs into exactly that directory and skips the
 question (also when you run `sh install.sh` from a checkout, which otherwise
-uses that checkout), `-y` skips the confirmation; off a terminal it asks nothing and
-uses `./hegemony-demo`. To see the options first: `curl -fsSL https://hegemony.sh/install.sh | sh -s -- --help`.
+uses that checkout). `-y` skips both questions: it installs into
+`./hegemony-demo` unless `--dir` names another folder. Off a terminal it asks
+nothing and uses `./hegemony-demo`. To see the options first: `curl -fsSL https://hegemony.sh/install.sh | sh -s -- --help`.
 To only check your machine before installing:
 
 ```sh

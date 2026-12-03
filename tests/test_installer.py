@@ -833,6 +833,35 @@ def test_ctrl_c_stops_the_command_and_keeps_its_output(tmp_path: Path) -> None:
     assert list(tmp.iterdir()) == [], "no temporary file is left"
 
 
+def test_ctrl_c_off_a_terminal_keeps_the_output_and_no_temporary_file(tmp_path: Path) -> None:
+    log, pidfile, tmp = tmp_path / "up.log", tmp_path / "pid", tmp_path / "tmp"
+    tmp.mkdir()
+    command = f'echo $$ >"{pidfile}"; echo started; exec sleep 30'
+    with subprocess.Popen(
+        [
+            "bash",
+            "-c",
+            f'source "{ROOT}/deploy/compose/ui.sh"; '
+            f"ui_run build \"Building\" bash -c '{command}'; echo not-reached",
+        ],
+        env={**os.environ, "HEGEMONY_DEMO_LOG": str(log), "NO_COLOR": "1", "TMPDIR": str(tmp)},
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,  # its own process group, as a terminal's Ctrl-C reaches
+    ) as process:
+        for _ in range(200):  # until the command runs
+            if pidfile.exists() and pidfile.read_text().strip():
+                break
+            time.sleep(0.05)
+        os.killpg(process.pid, signal.SIGINT)
+        assert process.wait(timeout=10) == 130
+        assert process.stdout is not None
+        assert b"not-reached" not in process.stdout.read()
+    assert "started" in log.read_text()
+    assert list(tmp.iterdir()) == [], "no temporary file is left"
+
+
 def test_a_failing_command_keeps_its_status_and_its_output_in_the_log(tmp_path: Path) -> None:
     log = tmp_path / "up.log"
     result = subprocess.run(
