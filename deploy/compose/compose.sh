@@ -115,6 +115,12 @@ for overlay in ${HEGEMONY_DEMO_OVERLAYS:-demo}; do
   esac
 done
 
+# Compose builds through Buildx Bake, which reads only files under the
+# current directory unless it is told otherwise, and refuses the build with
+# "additional privileges requested". The Dockerfiles and build contexts live in
+# this checkout, wherever the shell stands (install.sh --dir puts it anywhere),
+# and every file the build reads is the demo's own, so lift that check here.
+export BUILDX_BAKE_ENTITLEMENTS_FS=0
 exec docker compose -p hegemony-demo "${files[@]}" \
   --env-file "$compose_dir/.env.demo" \
   --env-file "$HEGEMONY_DEMO_ROOT/dist/demo.env" \
