@@ -15,4 +15,6 @@
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+# The lab's routers build here; see compose.sh for why Bake's file check is lifted.
+export BUILDX_BAKE_ENTITLEMENTS_FS=0
 exec docker compose -p hegemony-lab -f "$root/dist/lab/compose.yml" "$@"
