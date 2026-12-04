@@ -56,3 +56,21 @@ def test_the_adopt_workflow_waits_for_the_images_before_the_checks() -> None:
     assert wait["if"] == push["if"]
     assert wait["env"]["IMAGES"].split() == ["api", "worker", "scheduler", "ui", "egress-nflog"]
     assert "manifests/${VERSION}" in wait["run"]
+
+
+def test_the_published_installer_run_is_recorded_for_the_website() -> None:
+    """hegemony.sh's deploy downloads the newest `install-cast` artifact.
+
+    Only a passing run uploads it, after the API answered, so the home page
+    never plays a failed install.
+    """
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "e2e.yml").read_text())
+    steps = workflow["jobs"]["public"]["steps"]
+    names = [step.get("name") for step in steps]
+    record = steps[names.index("curl | sh, recorded")]
+    assert "scripts/record_install.sh" in record["run"]
+    assert "releases/download/$TAG/install.sh" in record["run"]
+    uploads = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@")]
+    kept = next(step for step in uploads if step["with"]["name"] == "install-cast")
+    assert "if" not in kept
+    assert steps.index(kept) > names.index("The API is ready")
