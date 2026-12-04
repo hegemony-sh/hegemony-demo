@@ -70,6 +70,7 @@ def test_the_published_installer_run_is_recorded_for_the_website() -> None:
     record = steps[names.index("curl | sh, recorded")]
     assert "scripts/record_install.sh" in record["run"]
     assert "releases/download/$TAG/install.sh" in record["run"]
+    assert "--show-url https://hegemony.sh/install.sh" in record["run"]
     uploads = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@")]
     kept = next(step for step in uploads if step["with"]["name"] == "install-cast")
     assert "if" not in kept

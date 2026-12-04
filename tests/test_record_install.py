@@ -38,7 +38,7 @@ echo "dir=[$dir] ok=[$ok]"
 
 
 def record(
-    tmp_path: Path, installer: str | None, **env: str
+    tmp_path: Path, installer: str | None, *args: str, **env: str
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     """Record a stand-in installer; None serves nothing at its URL."""
     fake = tmp_path / "install.sh"
@@ -46,7 +46,7 @@ def record(
         fake.write_text(installer)
     out = tmp_path / "install.cast"
     result = subprocess.run(
-        [str(SCRIPT), "--url", fake.as_uri(), str(out)],
+        [str(SCRIPT), "--url", fake.as_uri(), *args, str(out)],
         cwd=tmp_path,
         env={**os.environ, "RECORD_TYPING_DELAY": "0", "RECORD_PAUSE": "0", **env},
         capture_output=True,
@@ -131,3 +131,15 @@ def test_an_installer_that_never_asks_fails_the_recording(tmp_path: Path) -> Non
     result, cast = record(tmp_path, 'echo "nothing asked"\n')
     assert result.returncode == 1
     assert "finished without asking 'Where should the demo go?'" in recorded_text(cast)[1]
+
+
+def test_the_typed_command_can_show_the_address_a_person_types(tmp_path: Path) -> None:
+    """The release check fetches the release's file but shows hegemony.sh."""
+    result, cast = record(
+        tmp_path, ASKING_INSTALLER, "--show-url", "https://hegemony.sh/install.sh"
+    )
+    assert result.returncode == 0, result.stderr
+    output = recorded_text(cast)[1]
+    assert "curl -fsSL https://hegemony.sh/install.sh | sh\r\n" in output
+    assert (tmp_path / "install.sh").as_uri() not in output
+    assert "dir=[] ok=[y]" in output  # the fetched installer ran

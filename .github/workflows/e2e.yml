@@ -165,6 +165,7 @@ jobs:
           cd "$RUNNER_TEMP"
           "$GITHUB_WORKSPACE/scripts/record_install.sh" \
             --url "https://github.com/$REPO/releases/download/$TAG/install.sh" \
+            --show-url https://hegemony.sh/install.sh \
             "$RUNNER_TEMP/install.cast"
       - name: The API is ready
         run: |

@@ -10,7 +10,12 @@
 # ahead; scripts/answer_installer.py types them). The E2E workflow records the
 # published installer with it; hegemony.sh plays it on its home page.
 #
-#   scripts/record_install.sh [--url <installer url>] <out.cast>
+#   scripts/record_install.sh [--url <installer url>] [--show-url <url>] <out.cast>
+#
+# --show-url is the address the typed command shows, when it differs from the
+# one fetched: the E2E workflow fetches the release's own install.sh, which
+# hegemony.sh/install.sh serves once the site picks up the release, and shows
+# the hegemony.sh address a person types.
 #
 # It exits with the installer's status, so a failed install never passes as a
 # good recording. Needs asciinema 2.x (`pipx install asciinema==2.4.0`).
@@ -20,16 +25,18 @@
 set -euo pipefail
 
 url=https://hegemony.sh/install.sh
+show_url=
 out=
 while [ $# -gt 0 ]; do
   case "$1" in
     --url) url=${2:?--url needs a value}; shift 2 ;;
-    -h | --help) sed -n '7,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --show-url) show_url=${2:?--show-url needs a value}; shift 2 ;;
+    -h | --help) sed -n '7,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "record_install.sh: unknown option $1" >&2; exit 2 ;;
     *) out=$1; shift ;;
   esac
 done
-[ -n "$out" ] || { echo "usage: record_install.sh [--url <installer url>] <out.cast>" >&2; exit 2; }
+[ -n "$out" ] || { echo "usage: record_install.sh [--url <installer url>] [--show-url <url>] <out.cast>" >&2; exit 2; }
 command -v asciinema >/dev/null || { echo "record_install.sh: asciinema is missing (pipx install asciinema==2.4.0)" >&2; exit 2; }
 
 work=$(mktemp -d)
@@ -40,7 +47,7 @@ trap 'rm -rf "$work"' EXIT
 cat >"$work/session.sh" <<'EOF'
 #!/usr/bin/env bash
 set -o pipefail
-cmd="curl -fsSL $RECORD_URL | sh"
+cmd="curl -fsSL $RECORD_SHOW_URL | sh"
 printf '\033[1;32m$\033[0m '
 sleep "$RECORD_PAUSE"
 for ((i = 0; i < ${#cmd}; i++)); do
@@ -57,7 +64,7 @@ EOF
 chmod +x "$work/session.sh"
 
 echo 1 >"$work/status"
-RECORD_URL=$url RECORD_STATUS=$work/status RECORD_ANSWER=$(cd "$(dirname "$0")" && pwd)/answer_installer.py \
+RECORD_URL=$url RECORD_SHOW_URL=${show_url:-$url} RECORD_STATUS=$work/status RECORD_ANSWER=$(cd "$(dirname "$0")" && pwd)/answer_installer.py \
   RECORD_TYPING_DELAY=${RECORD_TYPING_DELAY:-0.04} RECORD_PAUSE=${RECORD_PAUSE:-1} \
   TERM=xterm-256color \
   asciinema rec --quiet --overwrite --cols 110 --rows 32 --idle-time-limit 2 \
