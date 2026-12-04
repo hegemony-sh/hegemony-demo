@@ -98,6 +98,14 @@ tasks:
       - sed -n 's/^KEYCLOAK_ADMIN_PASSWORD=//p' "{{.TASKFILE_DIR}}/deploy/compose/.local/demo.env"
 
   # ------------------------------------------------------------- development
+  record:install:
+    desc: "Record `curl -fsSL https://hegemony.sh/install.sh | sh`, its questions answered, into install.cast (installs into ./hegemony-demo; `task record:install -- --url <url> out.cast`)"
+    dir: "{{.USER_WORKING_DIR}}"
+    cmds:
+      # The project environment (`task setup`) holds the pinned asciinema;
+      # --project keeps the caller's directory, where the demo installs.
+      - 'uv run --project "{{.TASKFILE_DIR}}" "{{.TASKFILE_DIR}}/scripts/record_install.sh" {{.CLI_ARGS | default "install.cast"}}'
+
   setup:
     desc: Install the Python tools and the pre-commit hooks
     cmds:

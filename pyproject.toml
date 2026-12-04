@@ -28,6 +28,7 @@ packages = ["generator/hegemony_demo_gen"]
 
 [dependency-groups]
 dev = [
+    "asciinema==2.4.0",
     "pre-commit>=4.0.0",
     "pytest==9.0.3",
     "reuse>=6.2.0",

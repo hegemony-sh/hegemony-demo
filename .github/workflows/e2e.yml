@@ -147,14 +147,43 @@ jobs:
     steps:
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-      # Exactly what a user runs: the release asset, no token, no docker login.
-      - name: curl | sh
+      # The recorder comes from the checkout; the installer it runs does not.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install asciinema
+        run: pipx install asciinema==2.4.0
+      # Exactly what a user runs: the release asset, no token, no docker login,
+      # in a terminal, with its two questions answered as a person would
+      # (scripts/answer_installer.py). The recording (asciicast) is what
+      # hegemony.sh plays on its home page; it fails when the install fails.
+      - name: curl | sh, recorded
         env:
           TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
           REPO: ${{ github.repository }}
         run: |
-          curl -fsSL "https://github.com/$REPO/releases/download/$TAG/install.sh" | sh -s -- --dir "$RUNNER_TEMP/demo"
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/scripts/record_install.sh" \
+            --url "https://github.com/$REPO/releases/download/$TAG/install.sh" \
+            --show-url https://hegemony.sh/install.sh \
+            "$RUNNER_TEMP/install.cast"
       - name: The API is ready
         run: |
-          cd "$RUNNER_TEMP/demo/demo"
+          cd "$RUNNER_TEMP/hegemony-demo/demo"
           deploy/compose/compose.sh exec -T api curl -sf http://localhost:8000/ready
+      # Only a recording of a good install is kept. hegemony.sh's deploy takes
+      # the newest one; artifacts expire, so a release at least every 90 days
+      # (or a manual run with release_tag) keeps the home page's recording.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: install-cast
+          path: ${{ runner.temp }}/install.cast
+          retention-days: 90
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: install-cast-failed
+          path: ${{ runner.temp }}/install.cast
+          retention-days: 7
+          if-no-files-found: ignore
