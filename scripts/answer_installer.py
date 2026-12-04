@@ -36,6 +36,8 @@ import time
 # The questions install.sh asks on a terminal (ask_install_dir and confirm),
 # and the answers: Enter keeps ./hegemony-demo, y goes ahead.
 QUESTIONS = [("Where should the demo go?", b"\r"), ("Go ahead?", b"y\r")]
+# What switches install.sh to plain output (no colours, other wording).
+PLAIN_OUTPUT = ("NO_COLOR", "HEGEMONY_PLAIN")
 ANSI = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")
 
 
@@ -59,6 +61,10 @@ def main(argv: list[str]) -> int:
     pid, fd = pty.fork()
     if pid == 0:
         fcntl.ioctl(sys.stdin.fileno(), termios.TIOCSWINSZ, size)
+        # The recording shows what a person sees by default; plain output
+        # would also word the folder question differently ("Install into").
+        for name in PLAIN_OUTPUT:
+            os.environ.pop(name, None)
         # The pipe a person types; the URL goes in as $0, never into the code.
         os.execvp("bash", ["bash", "-o", "pipefail", "-c", 'curl -fsSL "$0" | sh', url])  # noqa: S606
 

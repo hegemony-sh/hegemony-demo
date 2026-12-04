@@ -106,3 +106,22 @@ def test_the_answered_questions_are_the_ones_install_sh_asks() -> None:
     installer = (ROOT / "install.sh").read_text()
     for question, _ in module.QUESTIONS:
         assert question in installer, question
+
+
+def test_plain_output_settings_do_not_reach_the_installer(tmp_path: Path) -> None:
+    """NO_COLOR or HEGEMONY_PLAIN would make install.sh ask "Install into ...".
+
+    The recording shows the default look, so they are dropped and the
+    questions keep the wording the recorder waits for.
+    """
+    plain_aware = (
+        'if [ -n "${NO_COLOR:-}${HEGEMONY_PLAIN:-}" ]; then\n'
+        "  printf 'Install into ./hegemony-demo: ' && read -r dir </dev/tty\n"
+        "  exit 4\n"
+        "fi\n" + ASKING_INSTALLER
+    )
+    result, cast = record(
+        tmp_path, plain_aware, NO_COLOR="1", HEGEMONY_PLAIN="1", RECORD_ASK_TIMEOUT="5"
+    )
+    assert result.returncode == 0, recorded_text(cast)[1]
+    assert "dir=[] ok=[y]" in recorded_text(cast)[1]
