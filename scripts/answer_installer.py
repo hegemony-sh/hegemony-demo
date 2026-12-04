@@ -105,7 +105,16 @@ def main(argv: list[str]) -> int:
 
     _, status = os.waitpid(pid, 0)
     code = os.waitstatus_to_exitcode(status)
-    return 128 - code if code < 0 else code
+    if code < 0:
+        return 128 - code
+    if code == 0 and pending:
+        # A clean exit before both answers is not the install a person sees.
+        print(
+            f"\nanswer_installer.py: the installer finished without asking {pending[0][0]!r}",
+            file=sys.stderr,
+        )
+        return 1
+    return code
 
 
 if __name__ == "__main__":

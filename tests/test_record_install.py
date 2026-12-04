@@ -125,3 +125,9 @@ def test_plain_output_settings_do_not_reach_the_installer(tmp_path: Path) -> Non
     )
     assert result.returncode == 0, recorded_text(cast)[1]
     assert "dir=[] ok=[y]" in recorded_text(cast)[1]
+
+
+def test_an_installer_that_never_asks_fails_the_recording(tmp_path: Path) -> None:
+    result, cast = record(tmp_path, 'echo "nothing asked"\n')
+    assert result.returncode == 1
+    assert "finished without asking 'Where should the demo go?'" in recorded_text(cast)[1]
