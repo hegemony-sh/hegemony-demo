@@ -112,10 +112,19 @@ jobs:
           grep -E "Using the checkout at $GITHUB_WORKSPACE\b" "$RUNNER_TEMP/install.out"
           grep -F "(platform $want)" "$RUNNER_TEMP/install.out"
 
+      # The installer waits for the API's /ready, not for Docker's next health
+      # probe, so the api can still read "starting" here: wait for a healthy
+      # api (bounded), reading the service list again each time.
       - name: Every service is up and healthy
         run: |
-          deploy/compose/compose.sh ps --format '{{.Service}} {{.State}} {{.Health}}' | tee services.txt
-          deploy/lab/lab.sh ps --format '{{.Service}} {{.State}} {{.Health}}' | tee -a services.txt
+          for attempt in $(seq 1 24); do
+            deploy/compose/compose.sh ps --format '{{.Service}} {{.State}} {{.Health}}' >services.txt
+            deploy/lab/lab.sh ps --format '{{.Service}} {{.State}} {{.Health}}' >>services.txt
+            ! grep -qx 'api running healthy' services.txt || break
+            echo "check ${attempt}: the api is not healthy yet; checking again in 5 s"
+            sleep 5
+          done
+          cat services.txt
           grep -qx 'api running healthy' services.txt
           ! grep -E ' (exited|restarting|dead)| unhealthy' services.txt
 

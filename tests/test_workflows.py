@@ -100,3 +100,7 @@ def test_e2e_installs_and_checks_the_checkout_it_runs_on() -> None:
     assert "(platform $want)" in chosen["run"]
     healthy = steps[names.index("Every service is up and healthy")]["run"]
     assert "grep -qx 'api running healthy' services.txt" in healthy
+    # Docker's health probe can lag the installer's /ready check: a bounded
+    # wait reads the list again before it requires a healthy api.
+    assert "for attempt in $(seq 1 24)" in healthy
+    assert healthy.index("sleep 5") < healthy.rindex("grep -qx 'api running healthy'")
