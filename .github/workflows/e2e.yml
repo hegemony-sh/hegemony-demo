@@ -46,6 +46,13 @@ on:
 permissions:
   contents: read
 
+# bash with pipefail: a check piped into tee fails when the check fails. The
+# default shell for a run step has no pipefail, so a compose.sh that could not
+# run gave an empty list that every check passed.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: e2e-${{ github.ref }}
   cancel-in-progress: true
@@ -80,6 +87,11 @@ jobs:
           esac
           grep -E '^HEGEMONY_(PLATFORM_VERSION|PLUGIN_WHEELS)=' platform.env
 
+      # From the checkout itself: run inside one with no --dir or --ref, the
+      # installer uses it as it is. With --dir it cloned the demo at its own
+      # ref (main) instead, so a branch that moved the pin was installed with
+      # main's platform release, and the checks below, which run this
+      # checkout's compose.sh, found no stack.
       - name: Install the demo
         env:
           HEGEMONY_PLATFORM_VERSION: ${{ env.PLATFORM_VERSION }}
@@ -90,12 +102,30 @@ jobs:
           [ -n "$HEGEMONY_PLATFORM_VERSION" ] || unset HEGEMONY_PLATFORM_VERSION
           [ -n "$HEGEMONY_GHCR_TOKEN" ] || unset HEGEMONY_GHCR_TOKEN
           [ -n "$HEGEMONY_GIT_TOKEN" ] || unset HEGEMONY_GIT_TOKEN
-          sh install.sh --dir "$RUNNER_TEMP/demo"
+          sh install.sh 2>&1 | tee "$RUNNER_TEMP/install.out"
 
+      # The release the installer ran is the one this run chose: the input,
+      # else what platform.env pins (after "latest" rewrote it).
+      - name: The chosen platform release is the one installed
+        run: |
+          want="${PLATFORM_VERSION:-$(sed -n 's/^HEGEMONY_PLATFORM_VERSION=//p' platform.env | tail -n 1)}"
+          grep -E "Using the checkout at $GITHUB_WORKSPACE\b" "$RUNNER_TEMP/install.out"
+          grep -F "(platform $want)" "$RUNNER_TEMP/install.out"
+
+      # The installer waits for the API's /ready, not for Docker's next health
+      # probe, so the api can still read "starting" here: wait for a healthy
+      # api (bounded), reading the service list again each time.
       - name: Every service is up and healthy
         run: |
-          deploy/compose/compose.sh ps --format '{{.Service}} {{.State}} {{.Health}}' | tee services.txt
-          deploy/lab/lab.sh ps --format '{{.Service}} {{.State}} {{.Health}}' | tee -a services.txt
+          for attempt in $(seq 1 24); do
+            deploy/compose/compose.sh ps --format '{{.Service}} {{.State}} {{.Health}}' >services.txt
+            deploy/lab/lab.sh ps --format '{{.Service}} {{.State}} {{.Health}}' >>services.txt
+            ! grep -qx 'api running healthy' services.txt || break
+            echo "check ${attempt}: the api is not healthy yet; checking again in 5 s"
+            sleep 5
+          done
+          cat services.txt
+          grep -qx 'api running healthy' services.txt
           ! grep -E ' (exited|restarting|dead)| unhealthy' services.txt
 
       - name: The lab's network converged
@@ -129,14 +159,23 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: |
-          deploy/compose/compose.sh logs --no-color --tail=300 > compose-logs.txt || true
-          deploy/lab/lab.sh logs --no-color --tail=200 >> compose-logs.txt || true
+          {
+            deploy/compose/compose.sh ps -a || true
+            deploy/compose/compose.sh logs --no-color --tail=300 || true
+            deploy/lab/lab.sh logs --no-color --tail=200 || true
+          } > compose-logs.txt 2>&1
+          cp "$RUNNER_TEMP/install.out" install.txt 2>/dev/null || true
+          [ ! -f deploy/compose/.local/install.log ] || cp deploy/compose/.local/install.log install-log.txt
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: compose-logs
-          path: compose-logs.txt
+          path: |
+            compose-logs.txt
+            install.txt
+            install-log.txt
+          if-no-files-found: ignore
           retention-days: 7
 
   public:
