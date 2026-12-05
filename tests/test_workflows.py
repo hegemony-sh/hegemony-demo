@@ -75,3 +75,28 @@ def test_the_published_installer_run_is_recorded_for_the_website() -> None:
     kept = next(step for step in uploads if step["with"]["name"] == "install-cast")
     assert "if" not in kept
     assert steps.index(kept) > names.index("The API is ready")
+
+
+def test_e2e_installs_and_checks_the_checkout_it_runs_on() -> None:
+    """The install job tests the commit it checked out, on the release it chose.
+
+    With --dir (or --ref) the installer clones the demo at its own ref instead,
+    so a branch that moved the platform pin ran main's release, and the checks,
+    which use this checkout's compose.sh, found no stack: without pipefail an
+    empty service list passed every one of them.
+    """
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "e2e.yml").read_text())
+    assert workflow["defaults"]["run"]["shell"] == "bash"
+    steps = workflow["jobs"]["install"]["steps"]
+    names = [step.get("name") for step in steps]
+    install = steps[names.index("Install the demo")]["run"]
+    command = next(line for line in install.splitlines() if "install.sh" in line)
+    assert "--dir" not in command and "--ref" not in command
+    chosen = steps[names.index("The chosen platform release is the one installed")]
+    assert names.index("The chosen platform release is the one installed") > names.index(
+        "Install the demo"
+    )
+    assert "Using the checkout at $GITHUB_WORKSPACE" in chosen["run"]
+    assert "(platform $want)" in chosen["run"]
+    healthy = steps[names.index("Every service is up and healthy")]["run"]
+    assert "grep -qx 'api running healthy' services.txt" in healthy
