@@ -10,8 +10,8 @@
     latest_release.py write   pin them in platform.env
     latest_release.py check   fail when platform.env pins anything older
 
-"Newest published" is the stable platform GitHub release published most
-recently, drafts not counted. Release candidates count only while there is no
+"Newest published" is the published stable platform GitHub release with the
+highest version, drafts not counted. Release candidates count only while there is no
 stable release yet (before 1.0.0), so the demo can run them before launch and
 afterwards stays on stable releases. The plugin wheels the demo adds (every
 plugin of the four plugin repositories that the images do not already ship)
@@ -75,8 +75,17 @@ def pick_latest(releases: list[dict]) -> str:
     candidates = stable or published
     if not candidates:
         raise LookupError(f"{PLATFORM_REPO} has no published release")
-    # ISO 8601 UTC timestamps from GitHub sort as text.
-    return max(candidates, key=lambda r: r["published_at"])["tag_name"].removeprefix("v")
+
+    # Version order, not publication time: a maintenance release of an older
+    # line, published later, does not replace the newest line. A stable
+    # release sorts after its candidates.
+    def order(release: dict) -> tuple[int, int, int, int]:
+        match = VERSION.match(release["tag_name"])
+        assert match is not None  # noqa: S101 - published only holds matching tags
+        major, minor, patch, rc = match.groups()
+        return (int(major), int(minor), int(patch), int(rc) if rc else 1 << 30)
+
+    return max(candidates, key=order)["tag_name"].removeprefix("v")
 
 
 def distribution(prefix: str) -> str:

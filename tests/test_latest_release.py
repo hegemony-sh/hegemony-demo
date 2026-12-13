@@ -59,9 +59,11 @@ def test_the_newest_stable_release_wins_over_later_candidates() -> None:
         _release("v0.9.0", "2026-11-01T10:00:00Z"),
     ]
     assert lr.pick_latest(releases) == "1.0.0"
-    # Publication time, not version order, picks among stable releases: a
-    # maintenance release of an older line does not replace the newest line.
     assert lr.pick_latest([*releases, _release("v1.0.1", "2026-12-12T10:00:00Z")]) == "1.0.1"
+    # Version order, not publication time, picks among stable releases: a
+    # maintenance release of an older line does not replace the newest line.
+    newer_line = [*releases, _release("v1.1.0", "2026-12-20T10:00:00Z")]
+    assert lr.pick_latest([*newer_line, _release("v1.0.4", "2026-12-21T10:00:00Z")]) == "1.1.0"
 
 
 def test_a_candidate_counts_while_there_is_no_stable_release() -> None:

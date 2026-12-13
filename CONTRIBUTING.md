@@ -197,7 +197,10 @@ platform 1.0.0, `v1.0.0+demo.2` for a later demo-only fix.
    that the tag still names the verified commit, publishes it, and starts the
    E2E workflow on the published release:
    its own pins, and the published installer run with no login.
-   hegemony.sh/install.sh serves the newest release's `install.sh`.
+   hegemony.sh/install.sh serves the release GitHub marks **Latest**. The
+   workflow marks a release Latest only when it is the highest stable demo
+   release (`release_check.py latest`), so a demo for a maintenance patch of
+   an older platform line does not replace the newest line's installer.
    That run records the install in a terminal (`scripts/record_install.sh`,
    which answers the installer's two questions as a person would)
    and keeps the recording as the `install-cast` artifact for 90 days;
