@@ -153,6 +153,8 @@ def test_a_release_that_reached_every_consumer_passes() -> None:
 def test_the_newest_stable_release_is_the_highest_version_not_the_newest_date() -> None:
     releases = [_release("v1.1.0"), _release("v1.0.4"), _release("v1.2.0-rc.1", prerelease=True)]
     assert vpr.newest_stable(releases) == "v1.1.0"
+    # Older first, and 10 sorts before 9 as text: only numeric order picks v1.0.10.
+    assert vpr.newest_stable([_release("v1.0.9"), _release("v1.0.10")]) == "v1.0.10"
     assert vpr.newest_stable([_release("v1.0.0-rc.1", prerelease=True)]) is None
 
 
@@ -281,6 +283,18 @@ def test_releases_past_the_first_page_are_read() -> None:
     world[f"{API}/hegemony/releases?per_page=100&page=2"] = [_release("v1.0.3")]
     result = _run(world)
     assert ("platform release", "newest stable release v1.0.3") in result["ok"], result
+
+
+def test_a_release_list_past_the_page_limit_is_an_error() -> None:
+    world = _world()
+    full = [_release(f"v1.1.0-rc.{n}", prerelease=True) for n in range(100)]
+    for page in range(1, vpr.MAX_RELEASE_PAGES + 1):
+        world[f"{API}/hegemony/releases?per_page=100&page={page}"] = full
+    result = _run(world)
+    assert (
+        "release list",
+        "hegemony-sh/hegemony has more than 1000 releases; the list was cut off",
+    ) in result["error"], result
 
 
 def test_the_site_serving_an_installer_many_releases_old_is_pending() -> None:
