@@ -202,6 +202,13 @@ class Verifier:
             listed.extend(batch)
             if len(batch) < 100:
                 break
+        else:
+            # Every page was full: the answer below may miss older releases.
+            self.add(
+                "error",
+                "release list",
+                f"{repo} has more than {MAX_RELEASE_PAGES * 100} releases; the list was cut off",
+            )
         return listed
 
     def run(self) -> list[Finding]:
