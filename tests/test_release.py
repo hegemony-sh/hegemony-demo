@@ -70,3 +70,26 @@ def test_the_committed_tree_is_not_releasable_while_the_pin_is_a_placeholder() -
     pin = (ROOT / "platform.env").read_text()
     if "HEGEMONY_PLATFORM_VERSION=placeholder-" in pin:
         assert release_check.problems("v1.0.0")
+
+
+def test_only_the_highest_stable_release_is_latest() -> None:
+    published = ["v1.0.3", "v1.1.0", "v1.0.1+demo.2", "v1.2.0-rc.1"]
+    # A maintenance patch of an older line, released after the newer line.
+    assert release_check.is_latest("v1.0.4", published) is False
+    assert release_check.is_latest("v1.1.0+demo.1", published) is True
+    assert release_check.is_latest("v1.1.1", published) is True
+    # A candidate never takes the mark, and a later candidate does not block it.
+    assert release_check.is_latest("v1.2.0-rc.2", published) is False
+    assert release_check.is_latest("v1.1.0", [*published, "v9.9.9-rc.1"]) is True
+    assert release_check.is_latest("v1.0.0", []) is True
+    assert release_check.is_latest("nightly", published) is False
+
+
+def test_latest_reads_the_published_tags_from_stdin(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import io
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO("v1.1.0\nv1.0.3\n\n"))
+    assert release_check.main(["release_check.py", "latest", "v1.0.4"]) == 0
+    assert capsys.readouterr().out.strip() == "false"

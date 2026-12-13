@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import pty
+import re
 import shutil
 import signal
 import stat
@@ -169,6 +170,22 @@ def test_help_names_every_token_variable(sandbox: Sandbox) -> None:
     assert result.returncode == 0
     for name in ("HEGEMONY_GIT_TOKEN", "HEGEMONY_GHCR_TOKEN"):
         assert name in result.stdout
+
+
+def test_help_states_the_requirements_the_checks_enforce(sandbox: Sandbox) -> None:
+    result = sandbox.run("--help")
+    assert result.returncode == 0
+    text = " ".join(result.stdout.split())
+    script = (ROOT / "install.sh").read_text()
+    limits = dict(re.findall(r"^((?:MIN|WANT)_\w+_GIB)=(\d+)$", script, re.MULTILINE))
+    assert f"{limits['MIN_MEMORY_GIB']} GiB for Docker at least" in text
+    assert f"{limits['WANT_MEMORY_GIB']} GiB recommended" in text
+    assert f"{limits['MIN_DISK_GIB']} GiB free for Docker at least" in text
+    assert f"{limits['WANT_DISK_GIB']} GiB recommended" in text
+    assert "Compose 2.24 or newer" in text
+    assert "Docker Compose 2.24 or newer is required" in script
+    for needle in ("x86-64 only", "WSL 2", "Apple Silicon", "git, curl, bash"):
+        assert needle in text
 
 
 def test_version_is_main_until_stamped(sandbox: Sandbox) -> None:

@@ -284,9 +284,17 @@ Usage: install.sh [options]
   --version       print the installer version
   --help          print this help
 
-Requires: Linux or an Intel Mac with Docker Desktop (x86-64 only); Docker
-with the Compose v2 plugin; git; curl; bash. 8 GiB of memory and 25 GiB of free disk for
-Docker are recommended.
+Requires:
+  System   x86-64 only: Linux, an Intel Mac with Docker Desktop, or Windows
+           through WSL 2 with Docker Desktop's WSL integration on for the
+           distribution. ARM64 hosts and Apple Silicon Macs are not supported.
+  Docker   Docker Engine or Docker Desktop with Compose 2.24 or newer.
+  Memory   6 GiB for Docker at least, 8 GiB recommended.
+  Disk     15 GiB free for Docker at least, 25 GiB recommended.
+  Tools    git, curl, bash.
+  Ports    8080 8081 8025 9000 3000 8182 free on 127.0.0.1.
+--preflight checks all of it. Requirements and supported versions:
+https://hegemony.sh/docs/getting-started
 
 Environment (all optional):
   HEGEMONY_DEMO_PASSWORD      the demo users' password (12+ letters, digits, ._~+-);

@@ -208,7 +208,18 @@ jobs:
             echo "::error::The tag $TAG now names $object, not the verified commit $SHA; the release stays a draft."
             exit 1
           fi
-          if ! gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false 2>publish.err; then
+          # GitHub marks every newly published release "Latest" unless told
+          # otherwise, and https://hegemony.sh/install.sh follows that mark:
+          # a demo for a maintenance patch of an older platform line must not
+          # take it from the newest line. pipefail: a failed listing must stop
+          # the publish, not reach the check as "no other releases".
+          set -o pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+            --jq '.[] | select(.draft | not) | .tag_name' \
+            | python3 scripts/release_check.py latest "$TAG")
+          echo "Mark $TAG as the latest release: $latest"
+          if ! gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false \
+            --latest="$latest" 2>publish.err; then
             cat publish.err >&2
             if grep -qiE 'immutable|already exists|HTTP 422' publish.err; then
               echo "::error::GitHub refused to publish $TAG: the tag is taken. Delete the draft on the Releases page. $LOCKED"

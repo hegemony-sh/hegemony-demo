@@ -104,3 +104,30 @@ def test_e2e_installs_and_checks_the_checkout_it_runs_on() -> None:
     # wait reads the list again before it requires a healthy api.
     assert "for attempt in $(seq 1 24)" in healthy
     assert healthy.index("sleep 5") < healthy.rindex("grep -qx 'api running healthy'")
+
+
+def test_the_public_release_check_only_reads() -> None:
+    """It starts nothing, so a release cannot trigger a loop through it."""
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "public-release.yml").read_text())
+    # PyYAML reads the `on` key as True.
+    assert set(workflow[True]) == {"schedule", "workflow_dispatch", "pull_request"}
+    assert workflow["concurrency"]["cancel-in-progress"] is True
+    job = workflow["jobs"]["verify"]
+    assert "permissions" not in job
+    assert job["timeout-minutes"] <= 15
+    runs = "\n".join(step["run"] for step in job["steps"] if "run" in step)
+    for needle in ("gh workflow run", "dispatches", "gh api"):
+        assert needle not in runs
+    assert runs.startswith("python3 -I scripts/verify_public_release.py")
+
+
+def test_the_latest_mark_is_decided_only_from_a_complete_release_list() -> None:
+    """A failed listing must stop the publish, not read as "no other releases"."""
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text())
+    step = next(
+        s
+        for s in workflow["jobs"]["publish"]["steps"]
+        if "release_check.py latest" in s.get("run", "")
+    )
+    run = step["run"]
+    assert step.get("shell") == "bash" or run.index("set -o pipefail") < run.index("latest=$(")

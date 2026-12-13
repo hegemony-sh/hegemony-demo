@@ -34,7 +34,7 @@ addresses and credentials are made up for the demo.
 
 | | |
 | --- | --- |
-| System | Linux on x86-64, or macOS on an Intel Mac with Docker Desktop. On Windows, use WSL 2, with Docker Desktop's WSL integration turned on for your distribution (Settings > Resources > WSL integration). The images are built for x86-64 only. |
+| System | Linux on x86-64, or macOS on an Intel Mac with Docker Desktop. On Windows, use WSL 2, with Docker Desktop's WSL integration turned on for your distribution (Settings > Resources > WSL integration). The images are built for x86-64 only: ARM64 hosts and Apple Silicon Macs are not supported. |
 | Docker | Docker Engine or Docker Desktop with the Compose plugin 2.24 or newer |
 | Memory | 8 GiB for Docker (6 GiB at least) |
 | Disk | 25 GiB free for Docker images and data (15 GiB at least) |
@@ -73,6 +73,24 @@ To only check your machine before installing:
 ```sh
 curl -fsSL https://hegemony.sh/install.sh | sh -s -- --preflight
 ```
+
+To read the installer before running it, download it with the release's
+checksums and check it first:
+
+```sh
+curl -fsSLO https://github.com/hegemony-sh/hegemony-demo/releases/latest/download/install.sh
+curl -fsSLO https://github.com/hegemony-sh/hegemony-demo/releases/latest/download/SHA256SUMS
+# On macOS: shasum -a 256 -c SHA256SUMS && less install.sh
+sha256sum -c SHA256SUMS && less install.sh
+```
+
+The installer opens for reading only if the check passes. Once you have read
+it, run `sh install.sh` (add `--help` to see its options first).
+
+The installer installs the newest stable demo release, never a prerelease.
+The demo is for trying Hegemony on one machine; for the other ways in (a
+self-hosted evaluation, production), see
+[Choose your path](https://hegemony.sh/docs/getting-started).
 
 When it is done:
 
@@ -179,6 +197,10 @@ of the four plugin repositories installed, not only the ones the stories use. De
 `v1.0.0` runs platform 1.0.0, and `v1.0.0+demo.2` is a later demo fix for the
 same platform. These names illustrate the release convention; available
 releases are listed on the [Releases page](https://github.com/hegemony-sh/hegemony-demo/releases).
+The demo release that matches the current stable platform release, and the
+plugin releases that platform release was tested with, are on
+[Releases](https://hegemony.sh/docs/releases) and
+[Compatibility](https://hegemony.sh/docs/compatibility).
 
 Maintainers release with the Release workflow's "Run workflow" button or by
 pushing a tag, never in the GitHub web UI; see

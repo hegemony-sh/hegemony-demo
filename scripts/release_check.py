@@ -9,6 +9,11 @@
 A demo release is tagged after the platform release it runs: `v<platform>`,
 or `v<platform>+demo.<n>` for a later demo-only fix. The pin in platform.env
 must name that platform release (not the placeholder).
+
+`release_check.py latest <tag>`, with the published release tags on stdin
+(one a line), prints `true` when the tag is the highest stable release and
+`false` otherwise, so a demo for a maintenance patch of an older platform line
+does not take GitHub's "Latest" mark, which the installer URL follows.
 """
 
 from __future__ import annotations
@@ -43,7 +48,29 @@ def problems(tag: str) -> list[str]:
     return found
 
 
+def stable_key(tag: str) -> tuple[int, int, int, int] | None:
+    """Version order of a stable demo tag; None for a candidate or another tag."""
+    match = TAG.match(tag)
+    if not match or "-rc." in match.group("platform"):
+        return None
+    major, minor, patch = (int(part) for part in match.group("platform").split("."))
+    return (major, minor, patch, int(match.group("n") or 0))
+
+
+def is_latest(tag: str, published: list[str]) -> bool:
+    """Whether tag is the highest stable release among itself and the published tags."""
+    key = stable_key(tag)
+    if key is None:
+        return False
+    others = [k for k in map(stable_key, published) if k is not None]
+    return all(key >= other for other in others)
+
+
 def main(argv: list[str]) -> int:
+    if len(argv) == 3 and argv[1] == "latest":
+        tags = [line.strip() for line in sys.stdin if line.strip()]
+        print("true" if is_latest(argv[2], tags) else "false")
+        return 0
     if len(argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
