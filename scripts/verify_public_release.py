@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -122,7 +123,12 @@ class Http:
                 if error.code != 429 and error.code < 500:
                     raise FetchError(f"GET {url}: HTTP {error.code}") from error
                 last = f"HTTP {error.code}"
-            except (urllib.error.URLError, TimeoutError) as error:
+            except (
+                urllib.error.URLError,
+                TimeoutError,
+                ConnectionError,
+                http.client.IncompleteRead,
+            ) as error:
                 last = str(getattr(error, "reason", error))
         raise FetchError(f"GET {url}: {last} after {ATTEMPTS} attempts")
 
@@ -200,6 +206,15 @@ class Verifier:
         )
         if not isinstance(manifest, dict) or manifest.get("platform", {}).get("version") != version:
             self.add("error", "manifest", f"{tag} has no {MANIFEST} for version {version}")
+        elif (
+            manifest.get("schema_version") != 1
+            or not manifest["platform"].get("images")
+            or not manifest.get("plugins")
+        ):
+            # Without images or plugins every check below would pass on nothing.
+            self.add(
+                "error", "manifest", f"{MANIFEST}: not schema 1, or it lists no images or plugins"
+            )
         else:
             self.add("ok", "manifest", f"{MANIFEST} names {version}")
             self.images(manifest)
@@ -337,8 +352,14 @@ class Verifier:
     def older_installer(self, digest: str, latest: str) -> bool:
         releases = self.http.json(f"{API}/repos/{DEMO_REPO}/releases?per_page=100") or []
         download = f"https://github.com/{DEMO_REPO}/releases/download"
+        # Stable demo releases only: the site must never serve a prerelease's.
         tags = [
-            r["tag_name"] for r in releases if not r.get("draft") and r.get("tag_name") != latest
+            r["tag_name"]
+            for r in releases
+            if not r.get("draft")
+            and not r.get("prerelease")
+            and DEMO_TAG.match(r.get("tag_name", ""))
+            and r["tag_name"] != latest
         ][:5]
         return any(
             sums((self.http.get(f"{download}/{tag}/SHA256SUMS") or b"").decode()).get("install.sh")

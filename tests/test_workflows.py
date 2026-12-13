@@ -119,3 +119,15 @@ def test_the_public_release_check_only_reads() -> None:
     for needle in ("gh workflow run", "dispatches", "gh api"):
         assert needle not in runs
     assert runs.startswith("python3 -I scripts/verify_public_release.py")
+
+
+def test_the_latest_mark_is_decided_only_from_a_complete_release_list() -> None:
+    """A failed listing must stop the publish, not read as "no other releases"."""
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text())
+    step = next(
+        s
+        for s in workflow["jobs"]["publish"]["steps"]
+        if "release_check.py latest" in s.get("run", "")
+    )
+    run = step["run"]
+    assert step.get("shell") == "bash" or run.index("set -o pipefail") < run.index("latest=$(")

@@ -80,10 +80,12 @@ checksums and check it first:
 ```sh
 curl -fsSLO https://github.com/hegemony-sh/hegemony-demo/releases/latest/download/install.sh
 curl -fsSLO https://github.com/hegemony-sh/hegemony-demo/releases/latest/download/SHA256SUMS
-sha256sum -c SHA256SUMS   # macOS: shasum -a 256 -c SHA256SUMS
-sh install.sh --help
-sh install.sh
+# On macOS: shasum -a 256 -c SHA256SUMS && sh install.sh --help
+sha256sum -c SHA256SUMS && sh install.sh --help
 ```
+
+Nothing runs unless the check passes. Once you have read it, run
+`sh install.sh`.
 
 The installer installs the newest stable demo release, never a prerelease.
 The demo is for trying Hegemony on one machine; for the other ways in (a

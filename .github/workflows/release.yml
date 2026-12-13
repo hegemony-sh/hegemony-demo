@@ -211,7 +211,9 @@ jobs:
           # GitHub marks every newly published release "Latest" unless told
           # otherwise, and https://hegemony.sh/install.sh follows that mark:
           # a demo for a maintenance patch of an older platform line must not
-          # take it from the newest line.
+          # take it from the newest line. pipefail: a failed listing must stop
+          # the publish, not reach the check as "no other releases".
+          set -o pipefail
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
             --jq '.[] | select(.draft | not) | .tag_name' \
             | python3 scripts/release_check.py latest "$TAG")

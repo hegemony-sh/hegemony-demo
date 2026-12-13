@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import importlib.util
 import json
 import sys
@@ -164,6 +165,16 @@ def test_no_stable_release_is_an_error() -> None:
 
 BROKEN = {
     "no manifest": ("manifest", MANIFEST, None),
+    "manifest lists nothing": (
+        "manifest",
+        MANIFEST,
+        {"schema_version": 1, "platform": {"version": "1.0.3"}, "plugins": []},
+    ),
+    "manifest of another schema": (
+        "manifest",
+        MANIFEST,
+        {"schema_version": 2, "platform": {"version": "1.0.3", "images": {"api": "x"}}},
+    ),
     "image not public": ("image", IMAGE, None),
     "no amd64 image": (
         "image",
@@ -226,6 +237,24 @@ def test_the_site_serving_the_previous_installer_is_pending() -> None:
     assert result["error"] == []
     assert result["pending"] == [
         ("installer", "https://hegemony.sh/install.sh is an older demo release's")
+    ]
+
+
+def test_the_site_serving_a_prerelease_installer_is_an_error() -> None:
+    world = _world()
+    rc_installer = b"#!/bin/sh\necho demo 1.1.0-rc.1\n"
+    world[f"{API}/hegemony-demo/releases?per_page=100"] = [
+        _release("v1.0.3"),
+        _release("v1.1.0-rc.1", prerelease=True),
+        _release("v1.0.2+demo.1"),
+    ]
+    world[f"{DOWNLOAD}/hegemony-demo/releases/download/v1.1.0-rc.1/SHA256SUMS"] = _sums(
+        rc_installer
+    )
+    world[SITE_INSTALLER] = rc_installer
+    result = _run(world)
+    assert result["error"] == [
+        ("installer", "https://hegemony.sh/install.sh matches no demo release")
     ]
 
 
@@ -329,6 +358,14 @@ def test_requests_retry_a_bounded_number_of_times() -> None:
     with pytest.raises(vpr.FetchError, match="after 4 attempts"):
         vpr.Http(opener=opener, sleep=lambda _: None).get("https://pypi.org/x")
     assert len(seen) == 4
+
+
+def test_a_connection_dropped_while_reading_is_retried() -> None:
+    opener, seen = _opener(
+        [ConnectionResetError("reset"), http.client.IncompleteRead(b"par"), b"ok"]
+    )
+    assert vpr.Http(opener=opener, sleep=lambda _: None).get("https://pypi.org/x") == b"ok"
+    assert len(seen) == 3
 
 
 def test_a_404_is_none_and_other_client_errors_fail_at_once() -> None:
