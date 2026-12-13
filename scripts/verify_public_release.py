@@ -226,14 +226,30 @@ class Verifier:
             if index is None:
                 self.add("error", "image", f"{ref}: not pullable without a login")
                 continue
-            platforms = {
-                (item.get("platform", {}).get("os"), item.get("platform", {}).get("architecture"))
-                for item in index.get("manifests", [])
-            }
-            if "manifests" in index and ("linux", "amd64") not in platforms:
+            if "manifests" in index:
+                platforms = {
+                    (
+                        item.get("platform", {}).get("os"),
+                        item.get("platform", {}).get("architecture"),
+                    )
+                    for item in index["manifests"]
+                }
+            else:
+                platforms = {self.image_platform(path, index, token)}
+            if ("linux", "amd64") not in platforms:
                 self.add("error", "image", f"{ref}: no linux/amd64 image")
             else:
                 self.add("ok", "image", f"{ref} pullable without a login")
+
+    def image_platform(self, path: str, manifest: dict, token: str | None) -> tuple:
+        """The (os, architecture) of a single-image manifest, read from its config blob."""
+        digest = manifest.get("config", {}).get("digest")
+        if not digest:
+            return (None, None)
+        config = self.http.json(
+            f"{GHCR}/v2/{path}/blobs/{digest}", {"Authorization": f"Bearer {token}"}
+        )
+        return ((config or {}).get("os"), (config or {}).get("architecture"))
 
     def plugins(self, manifest: dict) -> None:
         for plugin in manifest.get("plugins", []):
@@ -301,6 +317,11 @@ class Verifier:
             self.add("pending", "installer", f"the latest demo release {tag} is not for {version}")
         download = f"https://github.com/{DEMO_REPO}/releases/download"
         expected = sums((self.http.get(f"{download}/{tag}/SHA256SUMS") or b"").decode())
+        if "install.sh" not in expected:
+            # A broken release, whatever the site serves: an older installer
+            # there must not turn this into "pending".
+            self.add("error", "installer", f"{DEMO_REPO}@{tag}: no install.sh in SHA256SUMS")
+            return
         served = self.http.get(f"{self.site}/install.sh")
         if served is None:
             self.add("error", "installer", f"{self.site}/install.sh is not served")

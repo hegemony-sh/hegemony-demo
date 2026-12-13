@@ -229,6 +229,39 @@ def test_the_site_serving_the_previous_installer_is_pending() -> None:
     ]
 
 
+def test_a_latest_release_without_installer_checksums_is_an_error() -> None:
+    # Even while the site still serves an older installer, which alone is pending.
+    world = _world()
+    world[SITE_INSTALLER] = OLD_INSTALLER
+    world[f"{DOWNLOAD}/hegemony-demo/releases/download/v1.0.3/SHA256SUMS"] = None
+    result = _run(world)
+    assert result["error"] == [
+        ("installer", "hegemony-sh/hegemony-demo@v1.0.3: no install.sh in SHA256SUMS")
+    ]
+    assert result["pending"] == []
+
+
+CONFIG = "https://ghcr.io/v2/hegemony-sh/hegemony/api/blobs/sha256:cfg"
+
+
+@pytest.mark.parametrize(
+    ("config", "level"),
+    [
+        ({"os": "linux", "architecture": "amd64"}, "ok"),
+        ({"os": "linux", "architecture": "arm64"}, "error"),
+        (None, "error"),
+    ],
+)
+def test_a_single_image_manifest_is_checked_through_its_config(
+    config: dict | None, level: str
+) -> None:
+    world = _world()
+    world[IMAGE] = {"config": {"digest": "sha256:cfg"}}
+    world[CONFIG] = config
+    result = _run(world)
+    assert "image" in {check for check, _ in result[level]}, result
+
+
 def test_a_demo_fix_release_counts_for_its_platform_version() -> None:
     releases = [_release("v1.0.3"), _release("v1.0.3+demo.2"), _release("v1.0.3+demo.1")]
     assert vpr.demo_for(releases, "1.0.3") == "v1.0.3+demo.2"
