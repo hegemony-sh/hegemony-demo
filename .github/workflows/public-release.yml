@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Public release: a light, metadata-only check that the newest stable platform
+# release reached the people who use it, without a login: its manifest,
+# images (linux/amd64), plugin tags, PyPI packages, this demo's release, the
+# installer at hegemony.sh, and the documentation and API reference there.
+# See scripts/verify_public_release.py. It installs nothing; the E2E workflow
+# runs the real install.
+#
+# A broken artifact fails the run. A consumer that has not caught up yet (this
+# demo not adopted, the site not redeployed) is a warning, or a failure when
+# a manual run asks for strict.
+#
+# It only reads: it starts no other workflow and dispatches nothing.
+
+name: Public release
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      strict:
+        description: Fail also when a consumer has not caught up with the release
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - scripts/verify_public_release.py
+      - .github/workflows/public-release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify the newest stable release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check the public release
+        env:
+          # Read-only, for the GitHub API's rate limit; sent to api.github.com only.
+          GITHUB_TOKEN: ${{ github.token }}
+          STRICT: ${{ inputs.strict && '--strict' || '' }}
+        run: python3 -I scripts/verify_public_release.py $STRICT

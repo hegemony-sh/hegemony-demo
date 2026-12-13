@@ -208,6 +208,14 @@ platform 1.0.0, `v1.0.0+demo.2` for a later demo-only fix.
    release again, run the E2E workflow on `main` with its `release_tag`
    input. `task record:install` records an install on your own machine.
 
+The **Public release** workflow checks every day, without a login and
+without installing anything, that the newest stable platform release reached
+its users (`scripts/verify_public_release.py`): its manifest, its images for
+linux/amd64, its plugin tags and PyPI packages, this demo's matching release
+and inventory, the installer at hegemony.sh, and the documentation and API
+reference there. A broken artifact fails it; a consumer that has not caught
+up yet is a warning, or a failure when a manual run sets `strict`.
+
 Never create a release in the GitHub web UI. The repository has immutable
 releases: a release published there without its assets locks its tag for good,
 even after the release is deleted, and the workflow can then no longer release
