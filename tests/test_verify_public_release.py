@@ -84,7 +84,7 @@ def _world() -> dict[str, Any]:
         ],
     }
     return {
-        f"{API}/hegemony/releases?per_page=100": [
+        f"{API}/hegemony/releases?per_page=100&page=1": [
             _release("v1.0.3"),
             _release("v1.1.0-rc.1", prerelease=True),
             _release("v1.0.4-rc.1", prerelease=True),
@@ -101,7 +101,7 @@ def _world() -> dict[str, Any]:
         },
         PLUGIN_REF: {"object": {"type": "commit", "sha": COMMIT}},
         PYPI_JSON: {"urls": [{"filename": WHEEL, "digests": {"sha256": WHEEL_SHA}}]},
-        f"{API}/hegemony-demo/releases?per_page=100": [
+        f"{API}/hegemony-demo/releases?per_page=100&page=1": [
             _release("v1.0.3"),
             _release("v1.0.2+demo.1"),
         ],
@@ -158,7 +158,9 @@ def test_the_newest_stable_release_is_the_highest_version_not_the_newest_date() 
 
 def test_no_stable_release_is_an_error() -> None:
     world = _world()
-    world[f"{API}/hegemony/releases?per_page=100"] = [_release("v1.0.0-rc.1", prerelease=True)]
+    world[f"{API}/hegemony/releases?per_page=100&page=1"] = [
+        _release("v1.0.0-rc.1", prerelease=True)
+    ]
     result = _run(world)
     assert result["error"] == [("platform release", "hegemony-sh/hegemony has no stable release")]
 
@@ -215,7 +217,7 @@ def test_an_annotated_plugin_tag_is_followed_to_its_commit() -> None:
 
 def test_consumers_that_have_not_caught_up_are_pending() -> None:
     world = _world()
-    world[f"{API}/hegemony-demo/releases?per_page=100"] = [_release("v1.0.2+demo.1")]
+    world[f"{API}/hegemony-demo/releases?per_page=100&page=1"] = [_release("v1.0.2+demo.1")]
     world[f"{API}/hegemony-demo/releases/latest"] = _release("v1.0.2+demo.1")
     world[f"{DOWNLOAD}/hegemony-demo/releases/download/v1.0.2+demo.1/SHA256SUMS"] = _sums(
         OLD_INSTALLER
@@ -243,7 +245,7 @@ def test_the_site_serving_the_previous_installer_is_pending() -> None:
 def test_the_site_serving_a_prerelease_installer_is_an_error() -> None:
     world = _world()
     rc_installer = b"#!/bin/sh\necho demo 1.1.0-rc.1\n"
-    world[f"{API}/hegemony-demo/releases?per_page=100"] = [
+    world[f"{API}/hegemony-demo/releases?per_page=100&page=1"] = [
         _release("v1.0.3"),
         _release("v1.1.0-rc.1", prerelease=True),
         _release("v1.0.2+demo.1"),
@@ -267,6 +269,62 @@ def test_a_latest_release_without_installer_checksums_is_an_error() -> None:
     assert result["error"] == [
         ("installer", "hegemony-sh/hegemony-demo@v1.0.3: no install.sh in SHA256SUMS")
     ]
+    assert result["pending"] == []
+
+
+def test_releases_past_the_first_page_are_read() -> None:
+    # A hundred newer prereleases push the stable release to page 2.
+    world = _world()
+    world[f"{API}/hegemony/releases?per_page=100&page=1"] = [
+        _release(f"v1.1.0-rc.{n}", prerelease=True) for n in range(100, 0, -1)
+    ]
+    world[f"{API}/hegemony/releases?per_page=100&page=2"] = [_release("v1.0.3")]
+    result = _run(world)
+    assert ("platform release", "newest stable release v1.0.3") in result["ok"], result
+
+
+def test_the_site_serving_an_installer_many_releases_old_is_pending() -> None:
+    world = _world()
+    old = [f"v1.0.2+demo.{n}" for n in range(7, 0, -1)]
+    world[f"{API}/hegemony-demo/releases?per_page=100&page=1"] = [
+        _release("v1.0.3"),
+        *(_release(tag) for tag in old),
+    ]
+    for tag in old:
+        world[f"{DOWNLOAD}/hegemony-demo/releases/download/{tag}/SHA256SUMS"] = _sums(
+            f"#!/bin/sh\necho demo {tag}\n".encode()
+        )
+    world[SITE_INSTALLER] = f"#!/bin/sh\necho demo {old[-1]}\n".encode()
+    result = _run(world)
+    assert result["error"] == [], result
+    assert result["pending"] == [
+        ("installer", "https://hegemony.sh/install.sh is an older demo release's")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("url", "answer", "finding"),
+    [
+        ("https://hegemony.sh/docs/", None, ("docs", "https://hegemony.sh/docs/ is not served")),
+        (
+            "https://hegemony.sh/api/openapi.json",
+            None,
+            ("API reference", "https://hegemony.sh/api/openapi.json names no API version"),
+        ),
+        (
+            "https://hegemony.sh/api/openapi.json",
+            {"info": {}},
+            ("API reference", "https://hegemony.sh/api/openapi.json names no API version"),
+        ),
+    ],
+)
+def test_a_missing_site_page_is_an_error_not_pending(
+    url: str, answer: Any, finding: tuple[str, str]
+) -> None:
+    world = _world()
+    world[url] = answer
+    result = _run(world)
+    assert result["error"] == [finding], result
     assert result["pending"] == []
 
 

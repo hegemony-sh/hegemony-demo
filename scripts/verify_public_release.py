@@ -57,6 +57,7 @@ API = "https://api.github.com"
 PYPI = "https://pypi.org/pypi"
 GHCR = "https://ghcr.io"
 MANIFEST = "hegemony-release.json"
+MAX_RELEASE_PAGES = 10  # 1000 releases, far past any repo here
 STABLE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 DEMO_TAG = re.compile(r"^v(\d+\.\d+\.\d+)(?:\+demo\.([1-9]\d*))?$")
 IMAGE_INDEX = ", ".join(
@@ -193,8 +194,18 @@ class Verifier:
     def add(self, level: str, check: str, detail: str) -> None:
         self.findings.append(Finding(level, check, detail))
 
+    def releases(self, repo: str) -> list[dict]:
+        """Every release of a repo, newest first, reading all its pages."""
+        listed: list[dict] = []
+        for page in range(1, MAX_RELEASE_PAGES + 1):
+            batch = self.http.json(f"{API}/repos/{repo}/releases?per_page=100&page={page}") or []
+            listed.extend(batch)
+            if len(batch) < 100:
+                break
+        return listed
+
     def run(self) -> list[Finding]:
-        releases = self.http.json(f"{API}/repos/{PLATFORM_REPO}/releases?per_page=100") or []
+        releases = self.releases(PLATFORM_REPO)
         tag = newest_stable(releases)
         if tag is None:
             self.add("error", "platform release", f"{PLATFORM_REPO} has no stable release")
@@ -299,7 +310,7 @@ class Verifier:
             self.add("ok", "PyPI", f"{wheel} matches the manifest")
 
     def demo(self, version: str) -> None:
-        releases = self.http.json(f"{API}/repos/{DEMO_REPO}/releases?per_page=100") or []
+        releases = self.releases(DEMO_REPO)
         tag = demo_for(releases, version)
         if tag is None:
             self.add("pending", "demo", f"no demo release runs platform {version} yet")
@@ -350,17 +361,18 @@ class Verifier:
             self.add("error", "installer", f"{self.site}/install.sh matches no demo release")
 
     def older_installer(self, digest: str, latest: str) -> bool:
-        releases = self.http.json(f"{API}/repos/{DEMO_REPO}/releases?per_page=100") or []
         download = f"https://github.com/{DEMO_REPO}/releases/download"
         # Stable demo releases only: the site must never serve a prerelease's.
-        tags = [
+        # Newest first, and any() stops at the first match, so a site one
+        # release behind costs one download however many releases there are.
+        tags = (
             r["tag_name"]
-            for r in releases
+            for r in self.releases(DEMO_REPO)
             if not r.get("draft")
             and not r.get("prerelease")
             and DEMO_TAG.match(r.get("tag_name", ""))
             and r["tag_name"] != latest
-        ][:5]
+        )
         return any(
             sums((self.http.get(f"{download}/{tag}/SHA256SUMS") or b"").decode()).get("install.sh")
             == digest
@@ -368,14 +380,21 @@ class Verifier:
         )
 
     def site_pages(self, version: str) -> None:
-        docs = (self.http.get(f"{self.site}/docs/") or b"").decode(errors="replace")
-        if f"<strong>Hegemony {version}</strong>" in docs:
+        # A page that is gone is broken, not behind: only a page that names
+        # an older version is pending.
+        docs_page = self.http.get(f"{self.site}/docs/")
+        docs = (docs_page or b"").decode(errors="replace")
+        if docs_page is None:
+            self.add("error", "docs", f"{self.site}/docs/ is not served")
+        elif f"<strong>Hegemony {version}</strong>" in docs:
             self.add("ok", "docs", f"{self.site}/docs/ documents {version}")
         else:
             self.add("pending", "docs", f"{self.site}/docs/ does not name {version} yet")
-        spec = self.http.json(f"{self.site}/api/openapi.json") or {}
-        api_version = spec.get("info", {}).get("version")
-        if api_version == version:
+        spec = self.http.json(f"{self.site}/api/openapi.json")
+        api_version = spec.get("info", {}).get("version") if isinstance(spec, dict) else None
+        if not api_version:
+            self.add("error", "API reference", f"{self.site}/api/openapi.json names no API version")
+        elif api_version == version:
             self.add("ok", "API reference", f"{self.site}/api/ is {version}")
         else:
             self.add(
