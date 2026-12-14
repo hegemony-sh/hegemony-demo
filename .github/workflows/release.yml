@@ -20,6 +20,13 @@
 # this release, and SHA256SUMS. hegemony.sh/install.sh serves the newest
 # release's install.sh.
 #
+# A demo for a platform release candidate is tagged v<X.Y.Z-rc.N>, pushed on a
+# branch whose platform.env pins that candidate
+# (`python3 scripts/latest_release.py write X.Y.Z-rc.N`). It is published as a
+# GitHub pre-release and never marked Latest, so hegemony.sh/install.sh, the
+# site's install recording and the Public release check stay on the stable
+# release.
+#
 # Never create the release in the GitHub web UI. The repository has immutable
 # releases: a release published there without assets locks its tag for good,
 # even after it is deleted, and this workflow can no longer release that tag.
@@ -108,10 +115,21 @@ jobs:
         env:
           TAG: ${{ needs.tag.outputs.tag }}
         run: uv run python scripts/release_check.py "$TAG"
+      # A candidate tag (v1.1.0-rc.2) pins that platform release candidate and
+      # the wheels it was built with; release_check.py above already matched
+      # the tag to the pin. Every other tag pins the newest stable release.
       - name: The pins are the newest published releases
         env:
           HEGEMONY_GITHUB_TOKEN: ${{ secrets.REPOS_READ_TOKEN }}
-        run: python3 scripts/latest_release.py check
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          case "$TAG" in
+            *-rc.*)
+              platform=${TAG#v}
+              python3 scripts/latest_release.py check "${platform%%+*}"
+              ;;
+            *) python3 scripts/latest_release.py check ;;
+          esac
       - run: uv run demo-gen --check
       - name: The pinned inventory matches the spec
         run: |

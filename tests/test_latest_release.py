@@ -165,15 +165,18 @@ def test_resolve_takes_the_wheels_from_pypi_at_the_versions_the_platform_pins(
             _release("v9.9.1-rc.1", "2026-11-03T10:00:00Z"),
         ],
         "/repos/hegemony-sh/hegemony/contents/.github/plugin-pins.json?ref=v9.9.0": pins,
+        "/repos/hegemony-sh/hegemony/contents/uv.lock?ref=v9.9.0": "version = 1\n",
     }
     calls: list[str] = []
 
     def get(path: str, accept: str = "") -> bytes:
         calls.append(path)
-        return json.dumps(answers[path]).encode()
+        answer = answers[path]
+        return answer.encode() if isinstance(answer, str) else json.dumps(answer).encode()
 
     monkeypatch.setattr(lr, "_get", get)
     monkeypatch.setattr(lr, "_pypi", lambda name, version: pypi[(name, version)])
+    monkeypatch.setattr(lr, "_pypi_versions", lambda name: [v for n, v in pypi if n == name])
     assert lr.resolve() == ("9.9.0", " ".join(expected))
     # GitHub is asked only about the platform; the wheels come from PyPI.
     assert calls == list(answers)
@@ -211,3 +214,109 @@ def test_platform_env_pins_one_wheel_per_listed_plugin() -> None:
         matching = [pair for pair in wheels.split() if pair.rsplit("/", 1)[1].startswith(prefix)]
         assert len(matching) == 1, prefix
         assert matching[0].split("@", 1)[1].startswith(lr.PYPI_FILES)
+
+
+CANDIDATES = [
+    _release("v1.0.3", "2026-12-01T10:00:00Z"),
+    _release("v1.1.0-rc.1", "2026-12-10T10:00:00Z"),
+    _release("v1.1.0-rc.2", "2026-12-14T10:00:00Z"),
+    _release("v1.1.0-rc.3", "2026-12-15T10:00:00Z", draft=True),
+]
+
+
+def test_a_named_candidate_is_picked_when_it_is_published_and_newer() -> None:
+    assert lr.pick_candidate(CANDIDATES, "1.1.0-rc.2") == "1.1.0-rc.2"
+    assert lr.pick_candidate(CANDIDATES, "v1.1.0-rc.1") == "1.1.0-rc.1"
+
+
+@pytest.mark.parametrize(
+    ("releases", "version", "reason"),
+    [
+        (CANDIDATES, "1.0.3", "not a release candidate"),
+        (CANDIDATES, "nightly", "not a release candidate"),
+        (CANDIDATES, "1.1.0-rc.3", "no published release"),
+        (CANDIDATES, "1.1.0-rc.9", "no published release"),
+        # A candidate of a line already released stable is no longer worth testing.
+        ([*CANDIDATES, _release("v1.1.0", "2026-12-20T10:00:00Z")], "1.1.0-rc.2", "older than"),
+    ],
+)
+def test_a_named_candidate_must_be_a_published_newer_candidate(
+    releases: list[dict], version: str, reason: str
+) -> None:
+    with pytest.raises(LookupError, match=reason):
+        lr.pick_candidate(releases, version)
+
+
+def test_resolve_takes_a_named_candidates_own_plugin_pins(monkeypatch: pytest.MonkeyPatch) -> None:
+    ref = "?ref=v1.1.0-rc.2"
+    pins = {repo.split("/", 1)[1]: {"ref": "v0.68.0"} for repo, _ in lr.WHEELS}
+    # The platform locks asyncssh at 0.66.0; the others it does not lock.
+    lock = '[[package]]\nname = "hegemony-transport-asyncssh"\nversion = "0.66.0"\n'
+    answers = {
+        "/repos/hegemony-sh/hegemony/releases?per_page=100": json.dumps(CANDIDATES),
+        f"/repos/hegemony-sh/hegemony/contents/.github/plugin-pins.json{ref}": json.dumps(pins),
+        f"/repos/hegemony-sh/hegemony/contents/uv.lock{ref}": lock,
+    }
+    monkeypatch.setattr(lr, "_get", lambda path, accept="": answers[path].encode())
+    monkeypatch.setattr(lr, "_pypi_versions", lambda name: ["0.7.1", "0.68.0", "0.69.0"])
+    monkeypatch.setattr(
+        lr,
+        "_pypi",
+        lambda name, version: _pypi_release(
+            version, [_file(f"{name.replace('-', '_')}-{version}-py3-none-any.whl")]
+        ),
+    )
+    version, wheels = lr.resolve("1.1.0-rc.2")
+    assert version == "1.1.0-rc.2"
+    names = [pair.rsplit("/", 1)[1] for pair in wheels.split()]
+    assert len(names) == len(lr.WHEELS)
+    assert "hegemony_transport_asyncssh-0.66.0-py3-none-any.whl" in names
+    assert "hegemony_inventory_git-0.68.0-py3-none-any.whl" in names
+
+
+def test_an_unlocked_wheel_is_the_newest_published_up_to_its_plugin_release() -> None:
+    """A plugin release publishes only the packages that changed in it."""
+    versions = ["0.5.0", "0.7.1", "0.7.0", "0.10.0", "0.9.1rc1"]
+    assert lr.newest_up_to("hegemony-secret-1password", versions, "0.9.0") == "0.7.1"
+    assert lr.newest_up_to("hegemony-secret-1password", versions, "0.10.0") == "0.10.0"
+    with pytest.raises(LookupError, match=r"no release up to 0\.4\.0"):
+        lr.newest_up_to("hegemony-secret-1password", versions, "0.4.0")
+    with pytest.raises(LookupError, match=r"is not X\.Y\.Z"):
+        lr.newest_up_to("hegemony-secret-1password", versions, "main")
+
+
+def test_write_and_check_with_a_named_candidate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "platform.env").write_text(
+        f'HEGEMONY_PLATFORM_VERSION=1.0.3\nHEGEMONY_PLUGIN_WHEELS="{SHA}@{WHEEL_URL}"\n'
+    )
+    monkeypatch.setattr(lr, "ROOT", tmp_path)
+    other = WHEEL_URL.replace("0.6.0", "0.7.0")
+
+    def resolve(candidate: str | None = None) -> tuple[str, str]:
+        return (candidate or "1.0.3", f"{SHA}@{other if candidate else WHEEL_URL}")
+
+    monkeypatch.setattr(lr, "resolve", resolve)
+    assert lr.main(["latest_release.py", "check", "1.1.0-rc.2"]) == 1
+    err = capsys.readouterr().err
+    assert "the release candidate is 1.1.0-rc.2" in err
+    assert "latest_release.py write 1.1.0-rc.2" in err
+
+    assert lr.main(["latest_release.py", "write", "1.1.0-rc.2"]) == 0
+    assert lr.pinned((tmp_path / "platform.env").read_text()) == ("1.1.0-rc.2", f"{SHA}@{other}")
+    assert lr.main(["latest_release.py", "check", "1.1.0-rc.2"]) == 0
+    # The stable check still wants the newest stable release.
+    assert lr.main(["latest_release.py", "check"]) == 1
+
+
+def test_a_refused_candidate_is_reported_not_raised(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def resolve(candidate: str | None = None) -> tuple[str, str]:
+        raise LookupError("1.1.0-rc.9: no published release")
+
+    monkeypatch.setattr(lr, "resolve", resolve)
+    assert lr.main(["latest_release.py", "write", "1.1.0-rc.9"]) == 1
+    assert "no published release" in capsys.readouterr().err
+    assert lr.main(["latest_release.py", "write", "1.1.0-rc.9", "extra"]) == 2

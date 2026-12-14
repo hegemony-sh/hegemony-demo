@@ -211,9 +211,13 @@ jobs:
       # Only a recording of a good install is kept. hegemony.sh's deploy takes
       # the newest one; artifacts expire, so a release at least every 90 days
       # (or a manual run with release_tag) keeps the home page's recording.
+      # A release candidate's recording gets another name, so the home page
+      # never plays a pre-release.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: install-cast
+          name: >-
+            ${{ contains(github.event.release.tag_name || inputs.release_tag, '-rc.')
+            && 'install-cast-candidate' || 'install-cast' }}
           path: ${{ runner.temp }}/install.cast
           retention-days: 90
           if-no-files-found: error
