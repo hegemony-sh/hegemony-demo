@@ -208,6 +208,28 @@ platform 1.0.0, `v1.0.0+demo.2` for a later demo-only fix.
    release again, run the E2E workflow on `main` with its `release_tag`
    input. `task record:install` records an install on your own machine.
 
+### A demo for a platform release candidate
+
+To let people install a platform release candidate (`X.Y.Z-rc.N`) without
+touching the public demo, release it from a branch as a demo pre-release:
+
+1. Branch from `main` (for example `rc/1.1.0-rc.2`) and pin the candidate and
+   the plugin wheels it was built with:
+   `python3 scripts/latest_release.py write 1.1.0-rc.2`. It refuses a
+   candidate that is not published or is older than the newest stable
+   release.
+2. Push the branch and run the E2E workflow on it with `pinned`.
+3. Push the tag `v1.1.0-rc.2` on that branch's commit. The Release workflow
+   checks the tag against `platform.env` and the pins against that
+   candidate (`latest_release.py check 1.1.0-rc.2`), and publishes a GitHub
+   pre-release that is never marked Latest. Its installer:
+   `curl -fsSL https://github.com/hegemony-sh/hegemony-demo/releases/download/v1.1.0-rc.2/install.sh | sh`.
+4. Do not merge the branch. Delete it once the stable release is out.
+
+hegemony.sh/install.sh, the install recording on hegemony.sh (the candidate's
+is kept as `install-cast-candidate`) and the Public release check all stay on
+the stable release.
+
 The **Public release** workflow checks every day, without a login and
 without installing anything, that the newest stable platform release reached
 its users (`scripts/verify_public_release.py`): its manifest, its images for

@@ -72,9 +72,26 @@ def test_the_published_installer_run_is_recorded_for_the_website() -> None:
     assert "releases/download/$TAG/install.sh" in record["run"]
     assert "--show-url https://hegemony.sh/install.sh" in record["run"]
     uploads = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@")]
-    kept = next(step for step in uploads if step["with"]["name"] == "install-cast")
+    kept = next(step for step in uploads if "'install-cast'" in step["with"]["name"])
     assert "if" not in kept
     assert steps.index(kept) > names.index("The API is ready")
+    # A release candidate's recording is kept under another name, so the
+    # website, which asks for `install-cast` by name, never plays it.
+    name = kept["with"]["name"]
+    assert "contains(github.event.release.tag_name || inputs.release_tag, '-rc.')" in name
+    assert "&& 'install-cast-candidate' || 'install-cast'" in name
+
+
+def test_a_candidate_tag_is_checked_against_its_own_pins() -> None:
+    """A demo for a platform release candidate pins that candidate, not the newest stable."""
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text())
+    steps = workflow["jobs"]["verify"]["steps"]
+    names = [step.get("name") for step in steps]
+    check = steps[names.index("The pins are the newest published releases")]
+    assert check["env"]["TAG"] == "${{ needs.tag.outputs.tag }}"
+    assert "*-rc.*)" in check["run"]
+    assert 'latest_release.py check "${platform%%+*}"' in check["run"]
+    assert "*) python3 scripts/latest_release.py check ;;" in check["run"]
 
 
 def test_e2e_installs_and_checks_the_checkout_it_runs_on() -> None:

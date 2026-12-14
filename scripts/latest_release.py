@@ -10,14 +10,23 @@
     latest_release.py write   pin them in platform.env
     latest_release.py check   fail when platform.env pins anything older
 
+    latest_release.py show|write|check X.Y.Z-rc.N
+                              the same for one platform release candidate
+                              instead of the newest release
+
 "Newest published" is the published stable platform GitHub release with the
 highest version, drafts not counted. Release candidates count only while there is no
 stable release yet (before 1.0.0), so the demo can run them before launch and
-afterwards stays on stable releases. The plugin wheels the demo adds (every
+afterwards stays on stable releases. Naming a candidate pins that candidate
+instead, for a demo pre-release that tests it: it must be published and newer
+than every stable release. The plugin wheels the demo adds (every
 plugin of the four plugin repositories that the images do not already ship)
 are not chosen separately: their versions come from the plugin releases that
-this platform release was built with (its .github/plugin-pins.json), so the
-wheel always matches the plugin SDK inside the images. The wheels themselves
+this platform release was built with, so the wheel always matches the plugin
+SDK inside the images. A package the platform locks (its uv.lock) takes the
+locked version. Any other takes the newest version on PyPI up to its plugin
+repository's release in .github/plugin-pins.json: a plugin release publishes
+only the packages that changed, so that is the one the release contains. The wheels themselves
 and their sha256 digests come from PyPI, where the plugin repositories publish
 them.
 
@@ -33,6 +42,7 @@ import json
 import os
 import re
 import sys
+import tomllib
 import urllib.request
 from pathlib import Path
 
@@ -59,6 +69,7 @@ PYPI = "https://pypi.org/pypi"
 # in deploy/compose/fetch-wheels.sh.
 PYPI_FILES = "https://files.pythonhosted.org/packages/"
 VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$")
+PLAIN = re.compile(r"^\d+\.\d+\.\d+$")
 
 
 def pick_latest(releases: list[dict]) -> str:
@@ -77,15 +88,40 @@ def pick_latest(releases: list[dict]) -> str:
         raise LookupError(f"{PLATFORM_REPO} has no published release")
 
     # Version order, not publication time: a maintenance release of an older
-    # line, published later, does not replace the newest line. A stable
-    # release sorts after its candidates.
-    def order(release: dict) -> tuple[int, int, int, int]:
-        match = VERSION.match(release["tag_name"])
-        assert match is not None  # noqa: S101 - published only holds matching tags
-        major, minor, patch, rc = match.groups()
-        return (int(major), int(minor), int(patch), int(rc) if rc else 1 << 30)
+    # line, published later, does not replace the newest line.
+    return max(candidates, key=lambda r: order(r["tag_name"]))["tag_name"].removeprefix("v")
 
-    return max(candidates, key=order)["tag_name"].removeprefix("v")
+
+def order(tag: str) -> tuple[int, int, int, int]:
+    """Version order of a release tag; a stable release sorts after its candidates."""
+    match = VERSION.match(tag)
+    if match is None:
+        raise LookupError(f"not a platform release: {tag}")
+    major, minor, patch, rc = match.groups()
+    return (int(major), int(minor), int(patch), int(rc) if rc else 1 << 30)
+
+
+def pick_candidate(releases: list[dict], version: str) -> str:
+    """version, once it is a published release candidate newer than every stable release.
+
+    A candidate of a line that is already released stable is refused: the
+    demo would test something users can no longer get.
+    """
+    match = VERSION.match(version)
+    if match is None or match.group(4) is None:
+        raise LookupError(f"{version} is not a release candidate (X.Y.Z-rc.N)")
+    version = version.removeprefix("v")
+    published = {
+        r["tag_name"].removeprefix("v")
+        for r in releases
+        if not r.get("draft") and r.get("published_at") and VERSION.match(r.get("tag_name", ""))
+    }
+    if version not in published:
+        raise LookupError(f"{PLATFORM_REPO} has no published release {version}")
+    newest = pick_latest(releases)
+    if "-rc." not in newest and order(version) < order(newest):
+        raise LookupError(f"{version} is older than the stable release {newest}")
+    return version
 
 
 def distribution(prefix: str) -> str:
@@ -155,29 +191,76 @@ def _pypi(name: str, version: str) -> dict:
         return json.loads(response.read())
 
 
-def resolve() -> tuple[str, str]:
-    """(platform version, HEGEMONY_PLUGIN_WHEELS value) for the newest platform release."""
+def _pypi_versions(name: str) -> list[str]:
+    """The versions of a PyPI project that have files none of which is yanked."""
+    request = urllib.request.Request(  # noqa: S310 - fixed https host
+        f"{PYPI}/{name}/json", headers={"Accept": "application/json"}
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - fixed https host
+        releases = json.loads(response.read()).get("releases", {})
+    return [v for v, files in releases.items() if files and not any(f.get("yanked") for f in files)]
+
+
+def newest_up_to(name: str, versions: list[str], ceiling: str) -> str:
+    """The newest stable X.Y.Z in versions that is not newer than ceiling.
+
+    A plugin repository's release publishes only the packages that changed, so
+    the package a release X.Y.Z contains is the newest one published up to X.Y.Z.
+    """
+
+    def key(version: str) -> tuple[int, ...] | None:
+        return tuple(int(part) for part in version.split(".")) if PLAIN.match(version) else None
+
+    top = key(ceiling)
+    if top is None:
+        raise LookupError(f"{name}: the plugin release {ceiling} is not X.Y.Z")
+    fitting = [v for v in versions if (k := key(v)) is not None and k <= top]
+    if not fitting:
+        raise LookupError(f"{name}: PyPI has no release up to {ceiling}")
+    return max(fitting, key=lambda v: key(v) or ())
+
+
+def resolve(candidate: str | None = None) -> tuple[str, str]:
+    """(platform version, HEGEMONY_PLUGIN_WHEELS value) for the newest platform release.
+
+    With candidate (X.Y.Z-rc.N), for that release candidate instead.
+    """
     releases = json.loads(_get(f"/repos/{PLATFORM_REPO}/releases?per_page=100"))
-    version = pick_latest(releases)
+    version = pick_candidate(releases, candidate) if candidate else pick_latest(releases)
     pins = json.loads(
         _get(
             f"/repos/{PLATFORM_REPO}/contents/.github/plugin-pins.json?ref=v{version}",
             accept="application/vnd.github.raw+json",
         )
     )
+    lock = tomllib.loads(
+        _get(
+            f"/repos/{PLATFORM_REPO}/contents/uv.lock?ref=v{version}",
+            accept="application/vnd.github.raw+json",
+        ).decode()
+    )
+    locked = {package["name"]: package["version"] for package in lock.get("package", [])}
     pairs = []
     for repo, prefix in WHEELS:
-        plugin_version = pins[repo.split("/", 1)[1]]["ref"].removeprefix("v")
-        pairs.append(wheel_pair(_pypi(distribution(prefix), plugin_version), prefix))
+        name = distribution(prefix)
+        plugin_release = pins[repo.split("/", 1)[1]]["ref"].removeprefix("v")
+        wheel_version = locked.get(name) or newest_up_to(name, _pypi_versions(name), plugin_release)
+        pairs.append(wheel_pair(_pypi(name, wheel_version), prefix))
     return version, " ".join(pairs)
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or argv[1] not in ("show", "write", "check"):
+    if len(argv) not in (2, 3) or argv[1] not in ("show", "write", "check"):
         print(__doc__, file=sys.stderr)
         return 2
+    candidate = argv[2] if len(argv) == 3 else None
     env = ROOT / "platform.env"
-    version, wheels = resolve()
+    try:
+        version, wheels = resolve(candidate) if candidate else resolve()
+    except LookupError as error:
+        print(f"latest_release: {error}", file=sys.stderr)
+        return 1
+    wanted = "the release candidate is" if candidate else "the newest release is"
     if argv[1] == "show":
         print(f"HEGEMONY_PLATFORM_VERSION={version}")
         print(f'HEGEMONY_PLUGIN_WHEELS="{wheels}"')
@@ -189,9 +272,7 @@ def main(argv: list[str]) -> int:
     have_version, have_wheels = pinned(env.read_text())
     problems = []
     if have_version != version:
-        problems.append(
-            f"platform.env pins platform {have_version}, the newest release is {version}"
-        )
+        problems.append(f"platform.env pins platform {have_version}, {wanted} {version}")
     if have_wheels != wheels:
         problems.append(
             "platform.env pins other plugin wheels than that platform release was built with"
@@ -199,8 +280,12 @@ def main(argv: list[str]) -> int:
     for problem in problems:
         print(f"latest_release: {problem}", file=sys.stderr)
     if problems:
-        print("latest_release: run `python3 scripts/latest_release.py write`", file=sys.stderr)
+        command = f"write {candidate}" if candidate else "write"
+        print(f"latest_release: run `python3 scripts/latest_release.py {command}`", file=sys.stderr)
         return 1
+    if candidate:
+        print(f"latest_release: platform.env pins the release candidate {version} and its wheels")
+        return 0
     print(f"latest_release: platform.env pins the newest releases (platform {version})")
     return 0
 
