@@ -148,3 +148,32 @@ def test_the_latest_mark_is_decided_only_from_a_complete_release_list() -> None:
     )
     run = step["run"]
     assert step.get("shell") == "bash" or run.index("set -o pipefail") < run.index("latest=$(")
+
+
+def test_platform_reads_fall_back_to_the_workflows_own_token() -> None:
+    """Anonymous API calls share 60 an hour per runner address; a release failed on it.
+
+    Every step that reads platform releases through scripts/latest_release.py
+    passes REPOS_READ_TOKEN when it is set, else the workflow's own token.
+    """
+    wanted = "${{ secrets.REPOS_READ_TOKEN || github.token }}"
+    steps = {
+        "release.yml": ("verify", "The pins are the newest published releases"),
+        "e2e.yml": ("install", "Choose the platform release"),
+        "platform-release.yml": ("adopt", "Pin the newest published releases"),
+    }
+    for name, (job, step_name) in steps.items():
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text())
+        step = next(s for s in workflow["jobs"][job]["steps"] if s.get("name") == step_name)
+        assert step["env"]["HEGEMONY_GITHUB_TOKEN"] == wanted, name
+
+
+def test_the_draft_asset_check_waits_for_the_release_list() -> None:
+    """GitHub once listed a fresh draft without its assets; the check asks again."""
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text())
+    steps = workflow["jobs"]["publish"]["steps"]
+    check = next(s for s in steps if s.get("name") == "Check the draft's assets")["run"]
+    assert "for attempt in 1 2 3 4 5 6; do" in check
+    assert "! cmp -s expected.txt attached.txt || exit 0" in check
+    assert '[ "$attempt" = 6 ] || sleep 10' in check
+    assert check.rstrip().endswith("exit 1")

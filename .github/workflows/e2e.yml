@@ -14,7 +14,9 @@
 # It reads the platform and its images without a login. The optional
 # read-only secrets GHCR_READ_TOKEN (read:packages) and REPOS_READ_TOKEN
 # (contents: read on the platform repository) are passed when set, but the
-# repository does not set them. The `public` job proves that no login is
+# repository does not set them. Platform releases are read through the API
+# with the workflow's own token instead, so a shared runner address does not
+# run out of anonymous API calls. The `public` job proves that no login is
 # needed. The lighter Public release workflow (public-release.yml) checks the
 # release's metadata daily without installing anything.
 
@@ -76,7 +78,7 @@ jobs:
       - name: Choose the platform release
         env:
           WANTED: ${{ (github.event_name == 'release' || inputs.release_tag != '') && 'pinned' || inputs.platform_version || 'latest' }}
-          HEGEMONY_GITHUB_TOKEN: ${{ secrets.REPOS_READ_TOKEN }}
+          HEGEMONY_GITHUB_TOKEN: ${{ secrets.REPOS_READ_TOKEN || github.token }}
         run: |
           case "$WANTED" in
             latest) python3 scripts/latest_release.py write; echo "PLATFORM_VERSION=" >>"$GITHUB_ENV" ;;

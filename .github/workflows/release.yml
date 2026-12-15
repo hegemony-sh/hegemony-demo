@@ -118,9 +118,13 @@ jobs:
       # A candidate tag (v1.1.0-rc.2) pins that platform release candidate and
       # the wheels it was built with; release_check.py above already matched
       # the tag to the pin. Every other tag pins the newest stable release.
+      # Without a token, every runner behind one address shares GitHub's
+      # limit of 60 API calls an hour, and a release failed on it. The
+      # workflow's own token reads the public platform repository with a
+      # limit of its own; REPOS_READ_TOKEN still wins when it is set.
       - name: The pins are the newest published releases
         env:
-          HEGEMONY_GITHUB_TOKEN: ${{ secrets.REPOS_READ_TOKEN }}
+          HEGEMONY_GITHUB_TOKEN: ${{ secrets.REPOS_READ_TOKEN || github.token }}
           TAG: ${{ needs.tag.outputs.tag }}
         run: |
           case "$TAG" in
@@ -200,19 +204,26 @@ jobs:
             fi
             exit 1
           fi
+      # GitHub's release list can lag the upload by a few seconds: right
+      # after one, it once listed the draft with no assets. So ask again,
+      # up to 6 times 10 s apart, before the draft is held back.
       - name: Check the draft's assets
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
-            --jq '.[] | select(.tag_name == env.TAG and .draft) | .assets[]
-              | select(.state == "uploaded") | "\(.name) \(.size)"' \
-            | sort >attached.txt
           for name in SHA256SUMS install.sh; do
             echo "$name $(stat -c %s "release/$name")"
           done | sort >expected.txt
-          if ! diff -u expected.txt attached.txt; then
-            echo "::error::The draft release $TAG lacks install.sh or SHA256SUMS; it stays a draft."
-            exit 1
-          fi
+          for attempt in 1 2 3 4 5 6; do
+            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+              --jq '.[] | select(.tag_name == env.TAG and .draft) | .assets[]
+                | select(.state == "uploaded") | "\(.name) \(.size)"' \
+              | sort >attached.txt
+            ! cmp -s expected.txt attached.txt || exit 0
+            echo "check ${attempt}: the draft does not list both assets yet"
+            [ "$attempt" = 6 ] || sleep 10
+          done
+          diff -u expected.txt attached.txt || true
+          echo "::error::The draft release $TAG lacks install.sh or SHA256SUMS; it stays a draft."
+          exit 1
       - name: Publish the release
         run: |
           # The tag must still name the verified commit (an annotated tag
