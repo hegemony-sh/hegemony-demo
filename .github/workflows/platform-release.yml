@@ -46,13 +46,14 @@ jobs:
         with:
           persist-credentials: false
 
-      # Platform releases are read without a login once the platform is
-      # public; REPOS_READ_TOKEN is passed when set, as in the release and E2E
-      # workflows, but the repository does not set it.
+      # Platform releases are public. REPOS_READ_TOKEN is passed when set, as
+      # in the release and E2E workflows, but the repository does not set it;
+      # the workflow's own token is used instead, so a shared runner address
+      # does not run out of anonymous API calls.
       - name: Pin the newest published releases
         id: pin
         env:
-          HEGEMONY_GITHUB_TOKEN: ${{ secrets.REPOS_READ_TOKEN }}
+          HEGEMONY_GITHUB_TOKEN: ${{ secrets.REPOS_READ_TOKEN || github.token }}
         run: |
           python3 scripts/latest_release.py write
           version="$(sed -n 's/^HEGEMONY_PLATFORM_VERSION=//p' platform.env | tail -n 1)"
