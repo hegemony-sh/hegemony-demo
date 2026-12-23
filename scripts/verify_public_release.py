@@ -29,15 +29,18 @@ with --strict. Exit 1 when there is an error.
 
 Standard library only. Reads a token from GITHUB_TOKEN when set; it is sent
 only to api.github.com and never printed. Every request is retried at most
-four times, on a network error, HTTP 429 or a 5xx answer.
+four times, on a network error, HTTP 429 or a 5xx answer, after the wait its
+Retry-After asks for; one longer than two minutes fails the request at once.
 """
 
 from __future__ import annotations
 
 import argparse
+import email.utils
 import hashlib
 import http.client
 import json
+import math
 import os
 import re
 import sys
@@ -46,6 +49,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +73,7 @@ IMAGE_INDEX = ", ".join(
     )
 )
 ATTEMPTS = 4
+MAX_RETRY_AFTER_SECONDS = 120.0
 
 
 class FetchError(RuntimeError):
@@ -80,6 +85,22 @@ class Finding:
     level: str  # ok, pending or error
     check: str
     detail: str
+
+
+def _retry_after(value: str | None) -> float:
+    """Seconds a Retry-After value (seconds or an HTTP date) asks for, else 0."""
+    text = (value or "").strip()
+    try:
+        seconds = float(text)
+    except ValueError:
+        try:
+            when = email.utils.parsedate_to_datetime(text)
+        except (OverflowError, TypeError, ValueError):
+            return 0.0
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        seconds = when.timestamp() - time.time()
+    return 0.0 if math.isnan(seconds) else max(seconds, 0.0)
 
 
 Opener = Callable[[urllib.request.Request, float], Any]
@@ -112,9 +133,11 @@ class Http:
         if self.token and url.startswith(f"{API}/"):
             request.add_header("Authorization", f"Bearer {self.token}")
         last = ""
+        asked = 0.0
         for attempt in range(ATTEMPTS):
             if attempt:
-                self.sleep(2**attempt)
+                self.sleep(max(2**attempt, asked))
+            asked = 0.0
             try:
                 with self.opener(request, 30) as response:
                     return response.read()
@@ -124,6 +147,9 @@ class Http:
                 if error.code != 429 and error.code < 500:
                     raise FetchError(f"GET {url}: HTTP {error.code}") from error
                 last = f"HTTP {error.code}"
+                asked = _retry_after(error.headers.get("Retry-After"))
+                if asked > MAX_RETRY_AFTER_SECONDS:
+                    raise FetchError(f"GET {url}: {last}, asking to wait {asked:.0f} s") from error
             except (
                 urllib.error.URLError,
                 TimeoutError,

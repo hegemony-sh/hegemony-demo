@@ -13,7 +13,9 @@ import importlib.util
 import json
 import sys
 import urllib.error
+from datetime import UTC, datetime, timedelta
 from email.message import Message
+from email.utils import format_datetime
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -401,8 +403,11 @@ class _Response:
         return self.body
 
 
-def _error(code: int) -> urllib.error.HTTPError:
-    return urllib.error.HTTPError("https://x", code, "boom", Message(), None)
+def _error(code: int, retry_after: str | None = None) -> urllib.error.HTTPError:
+    headers = Message()
+    if retry_after is not None:
+        headers["Retry-After"] = retry_after
+    return urllib.error.HTTPError("https://x", code, "boom", headers, None)
 
 
 def _opener(answers: list[Any]) -> tuple[Any, list[Any]]:
@@ -430,6 +435,39 @@ def test_requests_retry_a_bounded_number_of_times() -> None:
     with pytest.raises(vpr.FetchError, match="after 4 attempts"):
         vpr.Http(opener=opener, sleep=lambda _: None).get("https://pypi.org/x")
     assert len(seen) == 4
+
+
+def test_a_retry_waits_as_retry_after_asks() -> None:
+    sleeps: list[float] = []
+    # The wait belongs to its own answer: the 503 after it is back to the backoff.
+    opener, _ = _opener([_error(429, "60"), _error(503), _error(429, "soon"), b"ok"])
+    assert vpr.Http(opener=opener, sleep=sleeps.append).get("https://pypi.org/x") == b"ok"
+    assert sleeps == [60, 4, 8]
+
+    when = format_datetime(datetime.now(UTC) + timedelta(seconds=60), usegmt=True)
+    opener, _ = _opener([_error(429, when), b"ok"])
+    sleeps.clear()
+    assert vpr.Http(opener=opener, sleep=sleeps.append).get("https://pypi.org/x") == b"ok"
+    assert len(sleeps) == 1 and 50 < sleeps[0] <= 60
+
+    opener, _ = _opener([_error(429, "Wed, 21 Oct 9999999999 07:28:00 GMT"), b"ok"])
+    sleeps.clear()
+    assert vpr.Http(opener=opener, sleep=sleeps.append).get("https://pypi.org/x") == b"ok"
+    assert sleeps == [2]
+
+
+def test_too_long_a_retry_after_fails_at_once() -> None:
+    sleeps: list[float] = []
+    opener, seen = _opener([_error(429, "3600")])
+    with pytest.raises(vpr.FetchError, match="asking to wait 3600 s"):
+        vpr.Http(opener=opener, sleep=sleeps.append).get("https://pypi.org/x")
+    assert len(seen) == 1 and sleeps == []
+
+    # A number too long for a float is a long wait too, not an unreadable value.
+    opener, seen = _opener([_error(429, "9" * 400)])
+    with pytest.raises(vpr.FetchError, match="asking to wait"):
+        vpr.Http(opener=opener, sleep=sleeps.append).get("https://pypi.org/x")
+    assert len(seen) == 1 and sleeps == []
 
 
 def test_a_connection_dropped_while_reading_is_retried() -> None:
