@@ -100,7 +100,7 @@ def _retry_after(value: str | None) -> float:
         if when.tzinfo is None:
             when = when.replace(tzinfo=UTC)
         seconds = when.timestamp() - time.time()
-    return max(seconds, 0.0) if math.isfinite(seconds) else 0.0
+    return 0.0 if math.isnan(seconds) else max(seconds, 0.0)
 
 
 Opener = Callable[[urllib.request.Request, float], Any]

@@ -463,6 +463,12 @@ def test_too_long_a_retry_after_fails_at_once() -> None:
         vpr.Http(opener=opener, sleep=sleeps.append).get("https://pypi.org/x")
     assert len(seen) == 1 and sleeps == []
 
+    # A number too long for a float is a long wait too, not an unreadable value.
+    opener, seen = _opener([_error(429, "9" * 400)])
+    with pytest.raises(vpr.FetchError, match="asking to wait"):
+        vpr.Http(opener=opener, sleep=sleeps.append).get("https://pypi.org/x")
+    assert len(seen) == 1 and sleeps == []
+
 
 def test_a_connection_dropped_while_reading_is_retried() -> None:
     opener, seen = _opener(
