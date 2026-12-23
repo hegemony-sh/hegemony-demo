@@ -95,7 +95,7 @@ def _retry_after(value: str | None) -> float:
     except ValueError:
         try:
             when = email.utils.parsedate_to_datetime(text)
-        except (TypeError, ValueError):
+        except (OverflowError, TypeError, ValueError):
             return 0.0
         if when.tzinfo is None:
             when = when.replace(tzinfo=UTC)

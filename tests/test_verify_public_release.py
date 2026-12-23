@@ -450,6 +450,11 @@ def test_a_retry_waits_as_retry_after_asks() -> None:
     assert vpr.Http(opener=opener, sleep=sleeps.append).get("https://pypi.org/x") == b"ok"
     assert len(sleeps) == 1 and 50 < sleeps[0] <= 60
 
+    opener, _ = _opener([_error(429, "Wed, 21 Oct 9999999999 07:28:00 GMT"), b"ok"])
+    sleeps.clear()
+    assert vpr.Http(opener=opener, sleep=sleeps.append).get("https://pypi.org/x") == b"ok"
+    assert sleeps == [2]
+
 
 def test_too_long_a_retry_after_fails_at_once() -> None:
     sleeps: list[float] = []
