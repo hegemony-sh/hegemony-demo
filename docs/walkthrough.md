@@ -61,11 +61,10 @@ Log in as **`engineer`** and look around:
 - **Flows**: *Announce service prefix*, *Maintenance window*, *Service as
   code* and *Configuration backup*. Open one in the editor to see the graph
   the stories run.
-- **Plugins**: every step, inventory, notification and secret plugin the
-  Hegemony plugin repositories publish. The platform images ship most of them;
-  the demo adds the rest: the Git and NetBox inventory providers, the shoutrrr
-  and webhook notification presets, the 1Password secret backend and the
-  asyncssh and scrapli device transports. The stories use only some of them.
+- **Plugins**: under **Settings → Installed Plugins**, the step, inventory,
+  notification and secret plugins of this installation. The platform images
+  ship most of them, and the demo adds a few they do not ship, such as the
+  1Password secret backend. The stories use only some of them.
 
 Log out.
 
@@ -132,7 +131,10 @@ to execute it.*
 
 4. Refresh the run. It is still there, still waiting at the approval, and the
    deadline still counts down: the wait and its timer live in the workflow
-   engine, not in a worker. Restart them as often as you like.
+   engine, not in a worker. Restart them as often as you like. **Watch
+   reachability** may turn red (Failed), and that is expected: a monitor
+   samples from the worker you stopped, so its measurement ends there. The run
+   does not depend on it and goes on.
 5. As **`approver`**, approve it. **Restore the edge routers** removes
    max-metric and **Evidence after the window** records the result. If nobody
    decides within 15 minutes, the window closes itself the same way, and the
